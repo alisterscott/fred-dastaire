@@ -36,6 +36,7 @@ const ui = {
   shuffle: $<HTMLInputElement>('shuffle'),
   shuffleBars: $<HTMLSelectElement>('shuffle-bars'),
   mode: $<HTMLSelectElement>('mode'),
+  modeHint: $('mode-hint'),
   clipBpm: $<HTMLInputElement>('clip-bpm'),
   clipFirstBeat: $<HTMLInputElement>('clip-first-beat'),
   offset: $<HTMLInputElement>('offset'),
@@ -159,15 +160,27 @@ async function choose(clip: Clip) {
   }
 }
 
-function addClip(clip: Clip) {
+/** Add a clip to the library and the clip menu: under a heading if it has a group, otherwise above all headings. */
+function addClip(clip: Clip, group?: string) {
   library.add(clip);
-  ui.clip.append(new Option(clip.title, clip.id));
+  const option = new Option(clip.title, clip.id);
+  if (group) menuGroup(group).append(option);
+  else ui.clip.insertBefore(option, ui.clip.querySelector('optgroup'));
+}
+
+function menuGroup(label: string): HTMLOptGroupElement {
+  const existing = [...ui.clip.querySelectorAll('optgroup')].find((g) => g.label === label);
+  if (existing) return existing;
+  const group = document.createElement('optgroup');
+  group.label = label;
+  ui.clip.append(group);
+  return group;
 }
 
 async function loadClipList() {
   const res = await fetch(new URL('clips/clips.json', document.baseURI));
   const entries: ClipEntry[] = await res.json();
-  for (const e of entries) addClip(clipFromEntry(e, document.baseURI));
+  for (const e of entries) addClip(clipFromEntry(e, document.baseURI), e.group);
 }
 
 ui.clip.addEventListener('change', () => {
@@ -212,8 +225,13 @@ function shuffleStep(beatPos: number) {
 
 // ---------- tuning ----------
 
+function setMode(m: Mode) {
+  mode = m;
+  ui.modeHint.textContent = MODES.find((x) => x.id === m)?.hint ?? '';
+}
 ui.mode.replaceChildren(...MODES.map((m) => new Option(m.label, m.id, m.id === mode, m.id === mode)));
-ui.mode.addEventListener('change', () => (mode = ui.mode.value as Mode));
+ui.mode.addEventListener('change', () => setMode(ui.mode.value as Mode));
+setMode(mode);
 ui.clipBpm.addEventListener('input', () => {
   const v = parseFloat(ui.clipBpm.value);
   if (library.current && v >= 40 && v <= 240) library.current.bpm = v;
@@ -300,13 +318,16 @@ export type FredState = ReturnType<typeof snapshot>;
 async function start() {
   await loadClipList();
   // ?clip=<id> picks a clip (used by the tests, and handy for sharing a link).
-  const wanted = new URLSearchParams(location.search).get('clip');
-  const first = library.clips.get(wanted ?? '') ?? library.clips.values().next().value;
+  const wanted = library.clips.get(new URLSearchParams(location.search).get('clip') ?? '');
+  // Shuffle is on by default; a link to a particular clip starts with it off, so that clip stays on screen.
+  ui.shuffle.checked = !wanted;
+  requestAnimationFrame(frame);
+  const first = wanted ?? library.clips.values().next().value;
   if (first) {
     ui.clip.value = first.id;
-    choose(first);
+    await choose(first); // decode the first clip before the next one, so it appears as soon as possible
   }
-  requestAnimationFrame(frame);
+  if (ui.shuffle.checked) library.setShuffling(true);
 }
 
 start();

@@ -17,10 +17,11 @@ export interface ClipTiming {
 
 export type Mode = 'loop' | 'pingpong' | 'rock';
 
-export const MODES: { id: Mode; label: string }[] = [
-  { id: 'loop', label: 'Loop' },
-  { id: 'pingpong', label: 'Ping-pong' },
-  { id: 'rock', label: 'Rock back and forth' },
+/** The dance styles, with a one-line description of each for the page. They apply to every clip. */
+export const MODES: { id: Mode; label: string; hint: string }[] = [
+  { id: 'loop', label: 'Loop', hint: 'Plays each clip forwards, then jumps back to its start.' },
+  { id: 'pingpong', label: 'Ping-pong', hint: 'Plays each clip forwards to the end, then backwards.' },
+  { id: 'rock', label: 'Rock back and forth', hint: 'Rocks back and forth over one beat of the clip each bar, then moves on.' },
 ];
 
 export function clipBeatLength(clip: ClipTiming): number {

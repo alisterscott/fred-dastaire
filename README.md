@@ -17,7 +17,8 @@ Pick a music source:
 
 Then, optionally:
 
-- **Shuffle clips** cuts to a different clip every 2, 4, 8 or 16 bars, exactly on the bar line, with each clip starting from its first beat.
+- **Shuffle clips** (on by default, every 8 bars) cuts to a different clip every 2, 4, 8 or 16 bars, exactly on the bar line, with each clip starting from its first beat. The metronome test clip is never shuffled in.
+- **Style** sets how each clip plays: *Loop* (forwards, then back to the start), *Ping-pong* (forwards to the end, then backwards) or *Rock back and forth* (over one beat each bar). It applies to every clip, but Loop and Ping-pong only differ once a clip reaches its end, so with short shuffle cuts you may only notice Rock.
 - **Full screen** (or press **F**, or double-click the picture) hides all the controls. Press **Esc** or double-click to come back.
 
 ## How it works
@@ -57,12 +58,12 @@ The key idea is that one music beat always advances the clip by one beat of the 
    # {"bpm":100,"firstBeat":0.381,"confidence":0.44}
    ```
    Try a few neighbouring start times. If the tempo drifts, the band is speeding up, and a shorter clip will sync more tightly.
-4. Add an entry to `public/clips/clips.json` with that `bpm` and `firstBeat`. Fine-tune them in the app if needed. Link to a specific clip with `?clip=<id>`.
+4. Add an entry to `public/clips/clips.json` with that `bpm` and `firstBeat`. Fine-tune them in the app if needed. Link to a specific clip with `?clip=<id>` (shuffle then starts off, so that clip stays on screen). Give an entry `"shuffle": false` to keep it out of the shuffle, and `"group": "<heading>"` to list it under a heading in the clip menu.
 
 The current clips are each cut from a single unbroken camera take, so scrubbing never jumps across a cut. They come from two public-domain films on the Internet Archive:
 
 - [*Second Chorus*](https://archive.org/details/second-chorus-1940_202501) (1940): the Astaire–Goddard swing duet (three clips from one long take, ~97–100 BPM) and Astaire's solo with the orchestra (two clips; the band speeds up from ~115 to ~127 BPM).
-- [*Royal Wedding*](https://archive.org/details/royal-wedding-1951) (1951), converted from colour to black and white to match: the hat-stand dance (154 BPM: the soundtrack's strong backbeat reads as 77, half the real tempo), dancing on the ceiling (120 BPM) and the vaudeville duet with Jane Powell (127 BPM).
+- [*Royal Wedding*](https://archive.org/details/royal-wedding-1951) (1951), converted from colour to black and white to match: the hat-stand dance (77 BPM, checked by eye: his steps match the music best at this tempo), dancing on the ceiling (120 BPM) and the vaudeville duet with Jane Powell (127 BPM).
 
 The placeholder **Metronome** clip (a ball that lands on every beat at 120 BPM) comes from `npm run fixtures`. It's useful for checking sync by eye.
 

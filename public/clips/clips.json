@@ -61,7 +61,7 @@
       "clips/rw-hat-stand.webm",
       "clips/rw-hat-stand.mp4"
     ],
-    "bpm": 154,
+    "bpm": 77,
     "firstBeat": 0.358,
     "credit": "Fred Astaire in <i>Royal Wedding</i> (1951). Public domain in the US. Source: <a href=\"https://archive.org/details/royal-wedding-1951\">Internet Archive</a>."
   },
@@ -89,7 +89,7 @@
   },
   {
     "id": "metronome",
-    "title": "Metronome (test clip)",
+    "title": "Metronome",
     "src": [
       "clips/metronome.webm",
       "clips/metronome.mp4"
@@ -97,6 +97,7 @@
     "bpm": 120,
     "firstBeat": 0,
     "shuffle": false,
+    "group": "Test",
     "credit": "Placeholder clip: the ball hits the floor on every beat."
   }
 ]

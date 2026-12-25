@@ -79,11 +79,48 @@ test('falls back to the next format when a clip will not open', async ({ page })
   await openWithMetronome(page);
 });
 
-test('ships the Fred Astaire clips, silent, with the duet as default', async ({ page }) => {
+test('by default it starts on the duet and shuffles the Fred clips every 8 bars', async ({ page }) => {
   await page.goto('/');
   await expect(page.locator('#clip')).toHaveValue('duet');
+  await expect(page.locator('#shuffle')).toBeChecked();
+  await expect(page.locator('#shuffle-bars')).toHaveValue('8');
   await expect.poll(async () => (await fred(page)).frameCount, { timeout: 30_000 }).toBeGreaterThanOrEqual(239); // ~10 s at 24 fps
   await expect(page.locator('#credit')).toContainText('Second Chorus');
+  // Once the duet is up, the next clip is planned (and decoding) from the Fred clips only.
+  const pool = await shuffleClipIds(page);
+  await expect.poll(async () => (await fred(page)).planned, { timeout: 30_000 }).not.toBeNull();
+  const { planned } = await fred(page);
+  expect(pool).toContain(planned);
+  expect(planned).not.toBe('duet');
+  // The test clip is kept out of the way, under its own heading at the bottom of the menu.
+  await expect(page.locator('#clip > option').first()).toHaveText('Astaire & Goddard: swing duet');
+  await expect(page.locator('#clip > optgroup')).toHaveCount(1);
+  await expect(page.locator('#clip > optgroup')).toHaveAttribute('label', 'Test');
+  await expect(page.locator('#clip > optgroup > option')).toHaveText(['Metronome']);
+  await expect(page.locator('#clip > :last-child')).toHaveAttribute('label', 'Test');
+});
+
+test('a link to a clip shows that clip, with shuffle off', async ({ page }) => {
+  await page.goto('/?clip=solo');
+  await expect(page.locator('#clip')).toHaveValue('solo');
+  await expect(page.locator('#shuffle')).not.toBeChecked();
+  await expect.poll(async () => (await fred(page)).clip, { timeout: 30_000 }).toBe('solo');
+  expect((await fred(page)).planned).toBeNull();
+});
+
+test('your own video is listed with the dance clips, above the Test heading', async ({ page }) => {
+  await openWithMetronome(page);
+  await page.locator('#clip-file').setInputFiles('public/clips/metronome.mp4');
+  await expect(page.locator('#clip')).toHaveValue('custom-1');
+  await expect(page.locator('#clip > optgroup').locator('xpath=preceding-sibling::option[1]')).toHaveText('metronome.mp4');
+  await expect.poll(async () => (await fred(page)).clip, { timeout: 30_000 }).toBe('custom-1');
+});
+
+test('clips can be picked from the menu', async ({ page }) => {
+  await openWithMetronome(page);
+  await page.locator('#clip').selectOption('duet');
+  // The credit changes once the clip has decoded, which takes a few seconds on CI.
+  await expect(page.locator('#credit')).toContainText('Second Chorus', { timeout: 30_000 });
   await page.locator('#clip').selectOption('solo');
   await expect.poll(async () => (await fred(page)).timing?.bpm, { timeout: 30_000 }).toBe(119.6);
 });
@@ -311,8 +348,13 @@ test('the file pickers can be opened from the keyboard', async ({ page }) => {
   }
 });
 
-test('style can be switched', async ({ page }) => {
+test('style can be switched, with a hint saying what each style does', async ({ page }) => {
   await page.goto('/?clip=metronome');
-  await page.getByLabel('Style').selectOption('rock');
+  const style = page.getByLabel('Style');
+  await expect(style).toHaveAccessibleDescription('Plays each clip forwards to the end, then backwards.');
+  await style.selectOption('rock');
   expect((await fred(page)).mode).toBe('rock');
+  await expect(page.locator('#mode-hint')).toHaveText('Rocks back and forth over one beat of the clip each bar, then moves on.');
+  await style.selectOption('loop');
+  await expect(page.locator('#mode-hint')).toHaveText('Plays each clip forwards, then jumps back to its start.');
 });
