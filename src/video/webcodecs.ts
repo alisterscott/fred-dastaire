@@ -13,6 +13,14 @@ import type { ExtractOptions, FrameSet } from './frames';
 const STALL_MS = 10_000;
 /** Frames to hold back in case the decoder hands them over slightly out of display order. */
 const REORDER = 4;
+/**
+ * Frames fed to the decoder at a time, with a pause between (ms) for the page to
+ * draw. Fed all at once, the decoder hands back a clip's 240 frames in a burst,
+ * and scaling them all queues so much graphics work that the page stalls for a
+ * fifth of a second (half a second on a phone) the next time it draws.
+ */
+export const BATCH = 6;
+export const PAUSE_MS = 16;
 
 export function webCodecsAvailable(): boolean {
   return typeof VideoDecoder !== 'undefined' && typeof EncodedVideoChunk !== 'undefined';
@@ -78,6 +86,7 @@ export async function decodeWithWebCodecs(buffer: ArrayBuffer, o: ExtractOptions
 
   try {
     decoder.configure(config);
+    let fed = 0;
     for (const s of track.samples) {
       // Frames well past the end aren't needed (keep going to the next keyframe, as earlier frames may depend on them).
       if (s.key && s.time > duration + 1) break;
@@ -89,6 +98,7 @@ export async function decodeWithWebCodecs(buffer: ArrayBuffer, o: ExtractOptions
           data: new Uint8Array(buffer, s.offset, s.size),
         }),
       );
+      if (++fed % BATCH === 0) await new Promise((r) => setTimeout(r, PAUSE_MS));
     }
     await withWatchdog(decoder.flush(), () => lastOutput);
     await converting;

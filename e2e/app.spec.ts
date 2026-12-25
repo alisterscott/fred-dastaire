@@ -914,3 +914,32 @@ test('shuffle cuts where the music moves into a new section, and carries on its 
   expect(s.switches).toEqual([{ beat: s.sections[0].beat, id: s.clip, why: 'section' }]);
   expect(s.clip).not.toBe('metronome');
 });
+
+// ---------- smooth cuts ----------
+
+test('clips are decoded a few frames at a time, so the page keeps drawing while the next one is prepared', async ({ page }) => {
+  // Regression: fed a whole clip at once, Safari queued so much graphics work that the page
+  // stalled for 150-500 ms at every shuffle cut.
+  await page.addInitScript(() => {
+    const w = window as unknown as { decodeCalls: number[] };
+    w.decodeCalls = [];
+    if (typeof VideoDecoder === 'undefined') return;
+    const decode = VideoDecoder.prototype.decode;
+    VideoDecoder.prototype.decode = function (this: VideoDecoder, chunk: EncodedVideoChunk) {
+      w.decodeCalls.push(performance.now());
+      return decode.call(this, chunk);
+    };
+  });
+  await page.goto('/?clip=metronome');
+  test.skip(!(await hasWebCodecs(page)), "this browser's WebCodecs can't decode H.264");
+  await expect.poll(async () => (await fred(page)).frameCount, { timeout: 15_000 }).toBeGreaterThan(100);
+  const calls = await page.evaluate(() => (window as unknown as { decodeCalls: number[] }).decodeCalls);
+  expect(calls.length).toBeGreaterThan(100);
+  // Group the calls into bursts with no pause between them: none bigger than a few frames.
+  const bursts = [1];
+  for (let i = 1; i < calls.length; i++) {
+    if (calls[i] - calls[i - 1] < 8) bursts[bursts.length - 1]++;
+    else bursts.push(1);
+  }
+  expect(Math.max(...bursts)).toBeLessThanOrEqual(6);
+});

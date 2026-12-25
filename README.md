@@ -64,7 +64,7 @@ audio source ─► AudioWorklet ─► OnsetDetector ─► TempoTracker ─►
 | [src/sync/energyMatch.ts](src/sync/energyMatch.ts) | Clips that match the music's energy: whether it wants calm or lively clips now, and which half of the clips each is in |
 | [src/video/focus.ts](src/video/focus.ts) | Finds the dancer in each frame (where the movement is, from small greyscale thumbnails, ignoring camera pans and grain, smoothed like a camera operator), so crops can follow him |
 | [src/video/frames.ts](src/video/frames.ts) | Decodes a clip into memory once, because `<video>` can't play backwards or seek every frame. Downloads it first, then decodes with WebCodecs, or a `<video>` element where WebCodecs isn't available |
-| [src/video/webcodecs.ts](src/video/webcodecs.ts) | Decodes an MP4 with WebCodecs: several times faster than seeking a `<video>`, and unaffected by iPhone Low Power or Low Data Mode, which won't load a video until it's tapped |
+| [src/video/webcodecs.ts](src/video/webcodecs.ts) | Decodes an MP4 with WebCodecs: several times faster than seeking a `<video>`, and unaffected by iPhone Low Power or Low Data Mode, which won't load a video until it's tapped. It feeds the decoder a few frames at a time, pausing between, so preparing the next clip in the background doesn't stall the dancing (fed all at once, Safari stalled for up to half a second at every cut) |
 | [src/video/mp4.ts](src/video/mp4.ts) | A small MP4 reader: finds the H.264 frames for WebCodecs |
 | [src/clips/library.ts](src/clips/library.ts) | The clip list: decodes clips, keeps only the current and next in memory, skips clips that fail to load |
 | [src/ui/fullscreen.ts](src/ui/fullscreen.ts) | Full-screen mode |
