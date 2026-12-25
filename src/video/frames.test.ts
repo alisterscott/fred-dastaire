@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { frameBytes, framesAt, waitForEvent, type FrameSet } from './frames';
+import { downloadVideo, frameBytes, framesAt, waitForEvent, type FrameSet } from './frames';
 
 describe('framesAt', () => {
   it('picks the frame whose time slot contains the time', () => {
@@ -72,5 +72,40 @@ describe('waitForEvent', () => {
     await done;
     expect(remove).toHaveBeenCalledWith('seeked', expect.any(Function));
     expect(remove).toHaveBeenCalledWith('error', expect.any(Function));
+  });
+});
+
+describe('downloadVideo', () => {
+  /** A response that sends `chunks` (sizes in bytes) one after another, or stalls after them if `stall`. */
+  function respond(chunks: number[], { status = 200, stall = false } = {}) {
+    const total = chunks.reduce((a, b) => a + b, 0);
+    const body = new ReadableStream<Uint8Array>({
+      async start(controller) {
+        for (const n of chunks) controller.enqueue(new Uint8Array(n));
+        if (!stall) controller.close();
+      },
+    });
+    return new Response(body, { status, headers: { 'content-length': String(total), 'content-type': 'video/mp4' } });
+  }
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('downloads the whole video, reporting progress', async () => {
+    vi.stubGlobal('fetch', async () => respond([100, 300]));
+    const progress: number[] = [];
+    const blob = await downloadVideo('clip.mp4', (f) => progress.push(f));
+    expect(blob.size).toBe(400);
+    expect(blob.type).toBe('video/mp4');
+    expect(progress).toEqual([0.25, 1]);
+  });
+
+  it('reports a missing file', async () => {
+    vi.stubGlobal('fetch', async () => respond([], { status: 404 }));
+    await expect(downloadVideo('missing.mp4')).rejects.toThrow("Couldn't download the video (HTTP 404).");
+  });
+
+  it('gives up on a download that stalls', async () => {
+    vi.stubGlobal('fetch', async () => respond([100], { stall: true }));
+    await expect(downloadVideo('slow.mp4', undefined, 50)).rejects.toThrow('The video download stalled');
   });
 });

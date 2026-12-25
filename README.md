@@ -17,6 +17,8 @@ Pick a music source:
 
 On a phone, use the microphone or an audio file (phones can't share tab audio, so that button is disabled). The screen stays on while music is connected.
 
+The bottom of the page shows which version is running. Browsers may keep the previous version for up to 10 minutes after a deploy; when a newer one is out, a reload button appears there.
+
 Then, optionally:
 
 - **Shuffle clips** (on by default, every 8 bars) cuts to a different clip every 2, 4, 8 or 16 bars, exactly on the bar line, with each clip starting from its first beat. The metronome test clip is never shuffled in.
