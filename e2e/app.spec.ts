@@ -210,6 +210,23 @@ test('follows an audio file at 100 BPM', async ({ page }) => {
   await expect(page.locator('#speed')).toHaveText(/^0\.8[2-4]×$/);
 });
 
+test('Auto style rocks in a quiet passage and dances through when the music is loud, changing on bar lines', async ({ page }) => {
+  test.setTimeout(60_000);
+  await openWithMetronome(page);
+  await expect(page.getByLabel('Style')).toHaveValue('auto');
+  // 120 BPM: loud for 8 s, quiet from 8 s to 18 s, loud again to 30 s.
+  await page.locator('#src-file').setInputFiles(fixture('click-120-quiet-middle.wav'));
+  await expect.poll(async () => (await fred(page)).mediaTime ?? 0, { timeout: 10_000 }).toBeGreaterThan(6);
+  expect((await fred(page)).mode).toBe('pingpong'); // loud: dancing straight through
+  await expect.poll(async () => (await fred(page)).mode, { timeout: 15_000, intervals: [500] }).toBe('rock');
+  expect((await fred(page)).mediaTime).toBeGreaterThan(8); // not before the quiet part
+  await expect.poll(async () => (await fred(page)).mode, { timeout: 15_000, intervals: [500] }).toBe('pingpong');
+  expect((await fred(page)).mediaTime).toBeGreaterThan(18); // not before the music is loud again
+  const { styleChanges } = await fred(page);
+  expect(styleChanges.map((c) => c.mode)).toEqual(['rock', 'pingpong']);
+  for (const c of styleChanges) expect(c.beat % 4).toBe(0); // on bar lines
+});
+
 test("beats land on the music's beats, not just at the right speed", async ({ page }) => {
   await openWithMetronome(page);
   // The 100 BPM file has a kick exactly at 0 s, 0.6 s, 1.2 s, ...
@@ -351,10 +368,11 @@ test('the file pickers can be opened from the keyboard', async ({ page }) => {
 test('style can be switched, with a hint saying what each style does', async ({ page }) => {
   await page.goto('/?clip=metronome');
   const style = page.getByLabel('Style');
-  await expect(style).toHaveAccessibleDescription('Plays each clip forwards to the end, then backwards.');
+  await expect(style).toHaveValue('auto');
+  await expect(style).toHaveAccessibleDescription(/rocks gently in quiet passages/);
   await style.selectOption('rock');
   expect((await fred(page)).mode).toBe('rock');
-  await expect(page.locator('#mode-hint')).toHaveText('Rocks back and forth over one beat of the clip each bar, then moves on.');
+  await expect(page.locator('#mode-hint')).toHaveText('Rocks back and forth on every beat, drifting slowly on through the clip.');
   await style.selectOption('loop');
   await expect(page.locator('#mode-hint')).toHaveText('Plays each clip forwards, then jumps back to its start.');
 });

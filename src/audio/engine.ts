@@ -8,6 +8,7 @@ import { OnsetDetector } from './onset';
 import type { AudioSource } from './sources';
 import { TempoTracker, type TempoEstimate } from '../sync/tempo';
 import { BeatClock } from '../sync/beatClock';
+import { EnergyTracker, meanSquare } from '../sync/autoStyle';
 
 /** Held spectrum level (0..255) below which input counts as silence. */
 const SILENCE_LEVEL = 4;
@@ -24,6 +25,8 @@ export class AudioEngine {
   readonly onsets = new OnsetDetector();
   readonly tempo = new TempoTracker();
   readonly clock = new BeatClock();
+  /** How loud the music is now against its loud parts, for the Auto style. */
+  readonly energy = new EnergyTracker();
 
   source: AudioSource | null = null;
   lastEstimate: TempoEstimate | null = null;
@@ -31,6 +34,7 @@ export class AudioEngine {
   level = 0;
 
   private spectrum: Uint8Array<ArrayBuffer>;
+  private waveform: Float32Array<ArrayBuffer>;
   private lastEstimateAt = -Infinity;
   private lastTick: number | null = null;
 
@@ -41,6 +45,7 @@ export class AudioEngine {
     // No smoothing: we want sharp attacks.
     this.analyser.smoothingTimeConstant = 0;
     this.spectrum = new Uint8Array(this.analyser.frequencyBinCount);
+    this.waveform = new Float32Array(this.analyser.fftSize);
   }
 
   async use(open: (ctx: AudioContext) => Promise<AudioSource>): Promise<AudioSource> {
@@ -59,6 +64,7 @@ export class AudioEngine {
     this.tempo.reset();
     this.lastEstimate = null;
     this.level = 0;
+    this.energy.reset();
   }
 
   /** Audio-clock time, shifted back by half the FFT window (when the analysed sound happened). */
@@ -72,7 +78,13 @@ export class AudioEngine {
     this.lastTick = now;
     if (this.source) {
       this.analyser.getByteFrequencyData(this.spectrum);
-      this.level = heldLevel(this.level, this.spectrum, LEVEL_BINS, dt, LEVEL_DECAY);
+      const level = bandLevel(this.spectrum, LEVEL_BINS);
+      this.level = heldLevel(this.level, level, dt, LEVEL_DECAY);
+      if (this.level >= SILENCE_LEVEL) {
+        // Silence isn't a quiet passage: only music counts towards loudness.
+        this.analyser.getFloatTimeDomainData(this.waveform);
+        this.energy.push(meanSquare(this.waveform), dt);
+      }
       this.tempo.addSample(now, this.onsets.push(this.spectrum));
 
       if (now - this.lastEstimateAt >= ESTIMATE_INTERVAL) {
@@ -87,11 +99,15 @@ export class AudioEngine {
   }
 }
 
-/** Peak-hold level meter: jumps up instantly, decays slowly. */
-export function heldLevel(prev: number, spectrum: ArrayLike<number>, bins: number, dt: number, decayPerSec: number): number {
+/** Average of the first `bins` spectrum bins (0..255): the input level right now. */
+export function bandLevel(spectrum: ArrayLike<number>, bins: number): number {
   const n = Math.min(bins, spectrum.length);
   let sum = 0;
   for (let i = 0; i < n; i++) sum += spectrum[i];
-  const current = n > 0 ? sum / n : 0;
+  return n > 0 ? sum / n : 0;
+}
+
+/** Peak-hold level meter: jumps up instantly, decays slowly. */
+export function heldLevel(prev: number, current: number, dt: number, decayPerSec: number): number {
   return Math.max(current, prev * Math.pow(decayPerSec, dt));
 }

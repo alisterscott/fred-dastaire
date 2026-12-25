@@ -6,7 +6,8 @@
 import { AudioEngine } from './audio/engine';
 import { openFile, openMic, openTabAudio, type AudioSource } from './audio/sources';
 import { ClipLibrary, clipFromEntry, timingOf, type Clip, type ClipEntry } from './clips/library';
-import { MODES, clipTimeFor, speedRatio, type Mode } from './sync/choreo';
+import { AutoStyle, STYLES, type Style } from './sync/autoStyle';
+import { clipBeatCount, clipTimeFor, speedRatio, type Mode } from './sync/choreo';
 import { ShuffleSchedule } from './sync/shuffle';
 import { initFullscreen } from './ui/fullscreen';
 import { drawFrameAt, extractFirstPlayable } from './video/frames';
@@ -54,15 +55,19 @@ const DECODE_WIDTH = ((navigator as Navigator & { deviceMemory?: number }).devic
 let engine: AudioEngine | null = null;
 const library = new ClipLibrary((srcs, onProgress) => extractFirstPlayable(srcs, { onProgress, maxWidth: DECODE_WIDTH }));
 const schedule = new ShuffleSchedule(parseInt(ui.shuffleBars.value, 10));
+/** The style picked in the menu, and the mode it resolves to on screen (Auto picks one as it goes). */
+let style: Style = 'auto';
 let mode: Mode = 'pingpong';
+const auto = new AutoStyle();
 let offsetSec = 0;
 let shownFrame = -1;
 let clipTime = 0;
 let customCount = 0;
 /** What was last drawn, so an unchanged frame isn't redrawn 60 times a second. */
 let drawn: { clip: Clip | null; time: number } = { clip: null, time: NaN };
-/** Clip switches made by shuffle: for tests and debugging. */
+/** Clip switches made by shuffle, and style changes made by Auto: for tests and debugging. */
 const switches: { beat: number; id: string }[] = [];
+const styleChanges: { beat: number; mode: Mode }[] = [];
 
 // ---------- status line ----------
 
@@ -155,6 +160,7 @@ async function choose(clip: Clip) {
   if (ok) {
     show(clip);
     schedule.restart(beatPosition());
+    auto.restart();
   } else if (library.current) {
     ui.clip.value = library.current.id; // keep the menu in step with what's on screen
   }
@@ -206,7 +212,10 @@ ui.clipFile.addEventListener('change', () => {
 });
 
 ui.shuffle.addEventListener('change', () => {
-  if (ui.shuffle.checked) schedule.restart(beatPosition());
+  if (ui.shuffle.checked) {
+    schedule.restart(beatPosition());
+    auto.restart();
+  }
   library.setShuffling(ui.shuffle.checked);
 });
 ui.shuffleBars.addEventListener('change', () => {
@@ -217,6 +226,7 @@ ui.shuffleBars.addEventListener('change', () => {
 function shuffleStep(beatPos: number) {
   if (!ui.shuffle.checked || !schedule.advance(beatPos)) return;
   const next = library.advance();
+  auto.restart(); // a new segment starts its clip (or the same one, if the next isn't ready) from its first beat
   if (next) {
     show(next);
     switches.push({ beat: schedule.segmentStart, id: next.id });
@@ -225,13 +235,15 @@ function shuffleStep(beatPos: number) {
 
 // ---------- tuning ----------
 
-function setMode(m: Mode) {
-  mode = m;
-  ui.modeHint.textContent = MODES.find((x) => x.id === m)?.hint ?? '';
+function setStyle(s: Style) {
+  style = s;
+  ui.modeHint.textContent = STYLES.find((x) => x.id === s)?.hint ?? '';
+  if (s === 'auto') auto.restart();
+  else mode = s;
 }
-ui.mode.replaceChildren(...MODES.map((m) => new Option(m.label, m.id, m.id === mode, m.id === mode)));
-ui.mode.addEventListener('change', () => setMode(ui.mode.value as Mode));
-setMode(mode);
+ui.mode.replaceChildren(...STYLES.map((s) => new Option(s.label, s.id, s.id === style, s.id === style)));
+ui.mode.addEventListener('change', () => setStyle(ui.mode.value as Style));
+setStyle(style);
 ui.clipBpm.addEventListener('input', () => {
   const v = parseFloat(ui.clipBpm.value);
   if (library.current && v >= 40 && v <= 240) library.current.bpm = v;
@@ -250,6 +262,21 @@ initFullscreen(ui.fullscreen, ui.stage);
 
 // ---------- render loop ----------
 
+/** Resolve the style to a mode for this frame, and the beat to look up in the clip with it. */
+function styledBeat(localBeat: number, timing: ReturnType<typeof timingOf>): number {
+  if (style !== 'auto') {
+    mode = style;
+    return localBeat;
+  }
+  const before = auto.switchedAt;
+  auto.update(localBeat, clipBeatCount(timing), engine?.energy.quietness ?? 0);
+  if (auto.switchedAt !== before && auto.switchedAt !== null) {
+    styleChanges.push({ beat: schedule.segmentStart + auto.switchedAt, mode: auto.mode });
+  }
+  mode = auto.mode;
+  return auto.clipBeat(localBeat);
+}
+
 function frame() {
   requestAnimationFrame(frame);
   engine?.tick();
@@ -260,7 +287,7 @@ function frame() {
 
   shuffleStep(beatPos);
   if (current?.frames) {
-    clipTime = clipTimeFor(schedule.localBeat(beatPos), timingOf(current), mode);
+    clipTime = clipTimeFor(styledBeat(schedule.localBeat(beatPos), timingOf(current)), timingOf(current), mode);
     if (current !== drawn.clip || clipTime !== drawn.time) {
       shownFrame = drawFrameAt(g, current.frames, clipTime);
       drawn = { clip: current, time: clipTime };
@@ -302,7 +329,11 @@ function snapshot() {
     frame: shownFrame,
     clipTime,
     timing: current ? timingOf(current) : null,
+    style,
     mode,
+    /** How far the music is below its loud parts (Auto rocks when this is high). */
+    quietness: Math.round(engine?.energy.quietness ?? 0),
+    styleChanges: styleChanges.slice(),
     switches: switches.slice(),
     decoded: library.decoded().map((c) => c.id),
     /** Memory held by decoded frames, in MB. */

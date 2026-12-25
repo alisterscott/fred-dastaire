@@ -21,7 +21,7 @@ export type Mode = 'loop' | 'pingpong' | 'rock';
 export const MODES: { id: Mode; label: string; hint: string }[] = [
   { id: 'loop', label: 'Loop', hint: 'Plays each clip forwards, then jumps back to its start.' },
   { id: 'pingpong', label: 'Ping-pong', hint: 'Plays each clip forwards to the end, then backwards.' },
-  { id: 'rock', label: 'Rock back and forth', hint: 'Rocks back and forth over one beat of the clip each bar, then moves on.' },
+  { id: 'rock', label: 'Rock back and forth', hint: 'Rocks back and forth on every beat, drifting slowly on through the clip.' },
 ];
 
 export function clipBeatLength(clip: ClipTiming): number {
@@ -38,21 +38,17 @@ export function clipBeatFor(beatPos: number, beats: number, mode: Mode, beatsPer
   switch (mode) {
     case 'loop':
       return mod(beatPos, beats);
-    case 'pingpong': {
-      if (beats < 2) return mod(beatPos, beats);
-      const b = mod(beatPos, 2 * beats);
-      return b <= beats ? b : 2 * beats - b;
-    }
+    case 'pingpong':
+      return beats < 2 ? mod(beatPos, beats) : bounce(beatPos, beats);
     case 'rock': {
-      // Within each bar, the dancer rocks forwards and backwards across one beat
-      // of footage (like scratching a record), then moves on to the next beat of
-      // footage for the next bar.
-      const bar = Math.floor(beatPos / beatsPerBar);
-      const inBar = beatPos - bar * beatsPerBar;
-      const beatInBar = Math.floor(inBar);
-      const frac = inBar - beatInBar;
-      const base = mod(bar, Math.max(1, beats - 1));
-      return base + (beatInBar % 2 === 0 ? frac : 1 - frac);
+      // The dancer rocks forwards on even beats and backwards on odd beats, across
+      // one beat of footage (like scratching a record), while drifting on through
+      // the clip by one beat of footage per bar. Both parts are continuous, so it
+      // never jumps; the drift turns round at the end of the clip like ping-pong.
+      const whole = Math.floor(beatPos);
+      const frac = beatPos - whole;
+      const rock = mod(whole, 2) === 0 ? frac : 1 - frac;
+      return bounce(beatPos / beatsPerBar, beats - 1) + rock;
     }
   }
 }
@@ -66,6 +62,13 @@ export function clipTimeFor(beatPos: number, clip: ClipTiming, mode: Mode): numb
 /** Playback speed relative to the original footage (for display). */
 export function speedRatio(musicBpm: number, clip: ClipTiming): number {
   return musicBpm / clip.bpm;
+}
+
+/** Goes 0 → n → 0 → n ... as x rises: a continuous back-and-forth over 0..n. */
+export function bounce(x: number, n: number): number {
+  if (n <= 0) return 0;
+  const b = mod(x, 2 * n);
+  return b <= n ? b : 2 * n - b;
 }
 
 export function mod(x: number, m: number): number {
