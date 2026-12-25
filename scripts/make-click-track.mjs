@@ -52,9 +52,10 @@ export function writeClickTracks(dir = new URL('../e2e/fixtures/', import.meta.u
   for (const bpm of [100, 120]) {
     writeFileSync(new URL(`click-${bpm}.wav`, dir), wav(clickTrack(bpm, 12)));
   }
-  // Loud, then a quiet passage (about -14 dB) from 8 s to 18 s, then loud again: for the Auto style.
+  // Loud, then a quiet passage (about -14 dB) from 8 s to 18 s, then loud again to 40 s: for Auto style
+  // and for clips that match the energy (which needs time for a couple of cuts after it's loud again).
   const quietMiddle = (t) => (t >= 8 && t < 18 ? 0.2 : 1);
-  writeFileSync(new URL('click-120-quiet-middle.wav', dir), wav(clickTrack(120, 30, quietMiddle)));
+  writeFileSync(new URL('click-120-quiet-middle.wav', dir), wav(clickTrack(120, 40, quietMiddle)));
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

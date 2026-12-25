@@ -8,7 +8,8 @@
     ],
     "bpm": 100,
     "firstBeat": 0.381,
-    "credit": "Fred Astaire and Paulette Goddard in <i>Second Chorus</i> (1940). Public domain in the US. Source: <a href=\"https://archive.org/details/second-chorus-1940_202501\">Internet Archive</a>."
+    "credit": "Fred Astaire and Paulette Goddard in <i>Second Chorus</i> (1940). Public domain in the US. Source: <a href=\"https://archive.org/details/second-chorus-1940_202501\">Internet Archive</a>.",
+    "energy": 86
   },
   {
     "id": "duet-spins",
@@ -19,7 +20,8 @@
     ],
     "bpm": 98,
     "firstBeat": 0.467,
-    "credit": "Fred Astaire and Paulette Goddard in <i>Second Chorus</i> (1940). Public domain in the US. Source: <a href=\"https://archive.org/details/second-chorus-1940_202501\">Internet Archive</a>."
+    "credit": "Fred Astaire and Paulette Goddard in <i>Second Chorus</i> (1940). Public domain in the US. Source: <a href=\"https://archive.org/details/second-chorus-1940_202501\">Internet Archive</a>.",
+    "energy": 109.6
   },
   {
     "id": "duet-kicks",
@@ -30,7 +32,8 @@
     ],
     "bpm": 97,
     "firstBeat": 0.137,
-    "credit": "Fred Astaire and Paulette Goddard in <i>Second Chorus</i> (1940). Public domain in the US. Source: <a href=\"https://archive.org/details/second-chorus-1940_202501\">Internet Archive</a>."
+    "credit": "Fred Astaire and Paulette Goddard in <i>Second Chorus</i> (1940). Public domain in the US. Source: <a href=\"https://archive.org/details/second-chorus-1940_202501\">Internet Archive</a>.",
+    "energy": 67
   },
   {
     "id": "solo",
@@ -41,7 +44,8 @@
     ],
     "bpm": 119.6,
     "firstBeat": 0.361,
-    "credit": "Fred Astaire in <i>Second Chorus</i> (1940). Public domain in the US. Source: <a href=\"https://archive.org/details/second-chorus-1940_202501\">Internet Archive</a>."
+    "credit": "Fred Astaire in <i>Second Chorus</i> (1940). Public domain in the US. Source: <a href=\"https://archive.org/details/second-chorus-1940_202501\">Internet Archive</a>.",
+    "energy": 19.8
   },
   {
     "id": "solo-fast",
@@ -52,7 +56,8 @@
     ],
     "bpm": 126,
     "firstBeat": 0.266,
-    "credit": "Fred Astaire in <i>Second Chorus</i> (1940). Public domain in the US. Source: <a href=\"https://archive.org/details/second-chorus-1940_202501\">Internet Archive</a>."
+    "credit": "Fred Astaire in <i>Second Chorus</i> (1940). Public domain in the US. Source: <a href=\"https://archive.org/details/second-chorus-1940_202501\">Internet Archive</a>.",
+    "energy": 79.2
   },
   {
     "id": "hat-stand",
@@ -63,7 +68,8 @@
     ],
     "bpm": 77,
     "firstBeat": 0.358,
-    "credit": "Fred Astaire in <i>Royal Wedding</i> (1951). Public domain in the US. Source: <a href=\"https://archive.org/details/royal-wedding-1951\">Internet Archive</a>."
+    "credit": "Fred Astaire in <i>Royal Wedding</i> (1951). Public domain in the US. Source: <a href=\"https://archive.org/details/royal-wedding-1951\">Internet Archive</a>.",
+    "energy": 53.1
   },
   {
     "id": "ceiling",
@@ -74,7 +80,8 @@
     ],
     "bpm": 120.6,
     "firstBeat": 0.462,
-    "credit": "Fred Astaire in <i>Royal Wedding</i> (1951). Public domain in the US. Source: <a href=\"https://archive.org/details/royal-wedding-1951\">Internet Archive</a>."
+    "credit": "Fred Astaire in <i>Royal Wedding</i> (1951). Public domain in the US. Source: <a href=\"https://archive.org/details/royal-wedding-1951\">Internet Archive</a>.",
+    "energy": 13.8
   },
   {
     "id": "vaudeville",
@@ -85,7 +92,8 @@
     ],
     "bpm": 126.8,
     "firstBeat": 0.178,
-    "credit": "Fred Astaire and Jane Powell in <i>Royal Wedding</i> (1951). Public domain in the US. Source: <a href=\"https://archive.org/details/royal-wedding-1951\">Internet Archive</a>."
+    "credit": "Fred Astaire and Jane Powell in <i>Royal Wedding</i> (1951). Public domain in the US. Source: <a href=\"https://archive.org/details/royal-wedding-1951\">Internet Archive</a>.",
+    "energy": 65.3
   },
   {
     "id": "metronome",

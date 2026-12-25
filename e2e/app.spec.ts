@@ -268,7 +268,7 @@ test('Auto style rocks in a quiet passage and dances through when the music is l
   test.setTimeout(60_000);
   await openWithMetronome(page);
   await expect(page.getByLabel('Style')).toHaveValue('auto');
-  // 120 BPM: loud for 8 s, quiet from 8 s to 18 s, loud again to 30 s.
+  // 120 BPM: loud for 8 s, quiet from 8 s to 18 s, loud again to 40 s.
   await page.locator('#src-file').setInputFiles(fixture('click-120-quiet-middle.wav'));
   await expect.poll(async () => (await fred(page)).mediaTime ?? 0, { timeout: 10_000 }).toBeGreaterThan(6);
   expect((await fred(page)).mode).toBe('pingpong'); // loud: dancing straight through
@@ -860,4 +860,36 @@ test('the stats count a stall you would see', async ({ page }) => {
   const { stats } = await fred(page);
   expect(stats.worstStallMs).toBeGreaterThan(250); // (frame times snap to the screen refresh)
   expect(stats.droppedShare).toBeGreaterThan(0);
+});
+
+// ---------- clips that match the energy ----------
+
+test('shuffle cuts to calm clips in a quiet passage and lively ones when the music is loud', async ({ page }) => {
+  test.setTimeout(60_000);
+  await openWithMetronome(page);
+  // The clips' liveliness ratings, split into halves as the app splits them.
+  const rated: { id: string; energy: number }[] = await page.evaluate(async () =>
+    ((await (await fetch('clips/clips.json')).json()) as { id: string; energy?: number }[]).flatMap((c) =>
+      c.energy === undefined ? [] : [{ id: c.id, energy: c.energy }],
+    ),
+  );
+  expect(rated.length).toBeGreaterThanOrEqual(4);
+  const byEnergy = rated.sort((a, b) => a.energy - b.energy).map((c) => c.id);
+  const calm = byEnergy.slice(0, byEnergy.length / 2);
+  const lively = byEnergy.slice(byEnergy.length / 2);
+
+  await page.locator('#shuffle-bars').selectOption('2'); // a cut every 4 s at 120 BPM
+  await page.locator('#shuffle').check();
+  // 120 BPM: loud for 8 s, quiet from 8 s to 18 s, loud again to 40 s.
+  await page.locator('#src-file').setInputFiles(fixture('click-120-quiet-middle.wav'));
+
+  await expect.poll(async () => (await fred(page)).energy, { timeout: 10_000 }).toBe('lively');
+
+  await expect.poll(async () => (await fred(page)).energy, { timeout: 15_000, intervals: [250] }).toBe('calm');
+  expect((await fred(page)).mediaTime).toBeGreaterThan(8); // not before the quiet part
+  await expect.poll(async () => calm.includes((await fred(page)).clip!), { timeout: 15_000, intervals: [250], message: 'cuts to a calm clip' }).toBe(true);
+
+  await expect.poll(async () => (await fred(page)).energy, { timeout: 15_000, intervals: [250] }).toBe('lively');
+  expect((await fred(page)).mediaTime).toBeGreaterThan(18); // not before the music is loud again
+  await expect.poll(async () => lively.includes((await fred(page)).clip!), { timeout: 15_000, intervals: [250], message: 'cuts to a lively clip' }).toBe(true);
 });

@@ -66,6 +66,8 @@ export class Rotation<T> {
   /** The clip to cut to at the next boundary (null when not shuffling). */
   planned: T | null = null;
   pool: T[] = [];
+  /** Which clips suit the music now: plans pick from these, if there are any besides the current clip. */
+  suits: (clip: T) => boolean = () => true;
 
   constructor(private rand: () => number = Math.random) {}
 
@@ -75,9 +77,11 @@ export class Rotation<T> {
     this.plan(shuffling);
   }
 
-  /** Pick what comes next, or nothing when not shuffling. */
+  /** Pick what comes next (a clip that suits the music, if one can), or nothing when not shuffling. */
   plan(shuffling: boolean): void {
-    const next = shuffling ? pickNext(this.pool, this.current, this.rand) : null;
+    const fitting = this.pool.filter(this.suits);
+    const choices = fitting.some((c) => c !== this.current) ? fitting : this.pool;
+    const next = shuffling ? pickNext(choices, this.current, this.rand) : null;
     this.planned = next === this.current ? null : next;
   }
 
