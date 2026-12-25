@@ -25,6 +25,7 @@ import { clipBeatCount, clipTimeFor, speedRatio, type Mode } from './sync/choreo
 import { ShuffleSchedule } from './sync/shuffle';
 import { initFullscreen } from './ui/fullscreen';
 import { initShare } from './ui/share';
+import { SessionStats, statsLines, type StatsReading } from './ui/stats';
 import { saveSettings, startingSettings, toLink, type Settings } from './ui/settings';
 import { initVersion } from './ui/version';
 import { initWakeLock } from './ui/wakeLock';
@@ -42,6 +43,7 @@ const ui = {
   beat: $('beat'),
   level: $<HTMLMeterElement>('level'),
   status: $('status'),
+  stats: $('stats'),
   loading: $('loading'),
   loadingPct: $('loading-pct'),
   sourceLabel: $('source-label'),
@@ -440,6 +442,40 @@ initShare(ui.share, touchOnly);
 
 initVersion(ui.version);
 
+// ---------- session stats ----------
+
+/** Collected all the time, so switching the overlay on shows the whole session; shown with #stats in the address. */
+const stats = new SessionStats(performance.now());
+const STATS_EVERY_MS = 500;
+let statsShownAt = -Infinity;
+/** Read once a second: adding up the clips' memory every frame would be wasted work. */
+let memory = { clipsMB: 0, clips: 0, heapMB: null as number | null, at: -Infinity };
+
+function showStatsIfAsked() {
+  ui.stats.hidden = location.hash !== '#stats';
+  statsShownAt = -Infinity; // fill it in on the next frame
+}
+window.addEventListener('hashchange', showStatsIfAsked);
+showStatsIfAsked();
+
+function readMemory(now: number) {
+  if (now - memory.at < 1000) return;
+  const heap = (performance as Performance & { memory?: { usedJSHeapSize: number } }).memory?.usedJSHeapSize;
+  memory = { clipsMB: library.decodedBytes() / 1e6, clips: library.decoded().length, heapMB: heap ? heap / 1e6 : null, at: now };
+}
+
+function recordStats(now: number, workMs: number, live: boolean, bpm: number) {
+  readMemory(now);
+  const reading: StatsReading = { listening: !!engine?.source, live, bpm, clipsMB: memory.clipsMB, clips: memory.clips, heapMB: memory.heapMB };
+  stats.frame(now, workMs, reading);
+  if (ui.stats.hidden || now - statsShownAt < STATS_EVERY_MS) return;
+  statsShownAt = now;
+  // The audio's state only when something is wrong: e.g. "suspended" after a phone call.
+  const state = engine && engine.ctx.state !== 'running' ? `, ${engine.ctx.state}` : '';
+  const audio = engine?.source ? `${engine.source.kind}, ${engine.analysis}${state}` : 'no music';
+  setText(ui.stats, statsLines(stats.summary(now), audio).join('\n'));
+}
+
 // ---------- render loop ----------
 
 /** Resolve the style to a mode for this frame, and the beat to look up in the clip with it. */
@@ -457,8 +493,9 @@ function styledBeat(localBeat: number, timing: ReturnType<typeof timingOf>): num
   return auto.clipBeat(localBeat);
 }
 
-function frame() {
+function frame(now: number) {
   requestAnimationFrame(frame);
+  const workStart = performance.now();
   engine?.tick();
   const clock = engine?.clock;
   const bpm = clock?.bpm ?? 0;
@@ -495,6 +532,7 @@ function frame() {
 
   if (live && statusKind === 'hint') setStatus('');
   else if (!engine?.source && current && statusKind === 'none') setStatus(HINT_IDLE, 'hint');
+  recordStats(now, performance.now() - workStart, live, bpm);
 }
 
 // ---------- debugging and tests ----------
@@ -547,6 +585,7 @@ function snapshot() {
     /** Memory held by decoded frames, in MB. */
     decodedMB: Math.round(library.decodedBytes() / 1e6),
     status: { text: ui.status.textContent ?? '', kind: statusKind },
+    stats: stats.summary(performance.now()),
   };
 }
 export type FredState = ReturnType<typeof snapshot>;
