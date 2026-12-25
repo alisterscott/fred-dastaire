@@ -15,6 +15,11 @@ Pick a music source:
 - **Tab / system audio**: play SoundCloud, YouTube or Spotify in another tab, press the button, choose that tab and turn on *Share tab audio*. This works in Chrome and Edge on desktop. Windows can share all system audio.
 - **Audio file**: plays a local file through the page.
 
+Then, optionally:
+
+- **Shuffle clips** cuts to a different clip every 2, 4, 8 or 16 bars, exactly on the bar line, with each clip starting from its first beat.
+- **Full screen** (or press **F**, or double-click the picture) hides all the controls. Press **Esc** or double-click to come back.
+
 ## How it works
 
 ```
@@ -30,6 +35,7 @@ audio source ─► AnalyserNode ─► OnsetDetector ─► TempoTracker ─►
 | [src/sync/tempo.ts](src/sync/tempo.ts) | Finds BPM (autocorrelation) and where the beats fall (comb filter) |
 | [src/sync/beatClock.ts](src/sync/beatClock.ts) | Smooth beat counter that never jumps backwards and eases to a stop in silence |
 | [src/sync/choreo.ts](src/sync/choreo.ts) | Maps beat position to clip time: Loop, Ping-pong, Rock |
+| [src/sync/shuffle.ts](src/sync/shuffle.ts) | When to cut to another clip (on bar lines) and which one (never the same twice) |
 | [src/video/frames.ts](src/video/frames.ts) | Decodes the clip into memory once, because `<video>` can't play backwards or seek every frame |
 | [src/main.ts](src/main.ts) | UI and render loop. Exposes `window.fred` for tests and debugging |
 

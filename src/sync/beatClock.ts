@@ -55,6 +55,11 @@ export class BeatClock {
     this.opts = { ...DEFAULT_CLOCK_OPTIONS, ...opts };
   }
 
+  /** Time of the last advance(), i.e. the moment `position` refers to. */
+  get lastTime(): number {
+    return this.time ?? 0;
+  }
+
   get phase(): number {
     return this.position - Math.floor(this.position);
   }
@@ -65,7 +70,11 @@ export class BeatClock {
       this.time = now;
       return;
     }
-    const dt = Math.max(0, Math.min(now - this.time, 0.25));
+    // No small cap on dt: after a stall (busy machine, background decoding) the
+    // clock must jump forwards to stay in time. Capping it made the clock lose
+    // time and then visibly race to catch up via phase corrections. The 5 s cap
+    // only guards against returning to a long-hidden tab.
+    const dt = Math.max(0, Math.min(now - this.time, 5));
     this.time = now;
 
     const target = this.bpm > 0 && now - this.lastGoodEstimate < this.opts.silenceTimeout ? 1 : 0;

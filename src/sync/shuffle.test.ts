@@ -1,0 +1,81 @@
+import { describe, expect, it } from 'vitest';
+import { ShuffleSchedule, pickNext } from './shuffle';
+import { rng } from '../test/synth';
+
+describe('ShuffleSchedule', () => {
+  it('switches every N bars, exactly on the bar line', () => {
+    const s = new ShuffleSchedule(2, 4); // 8-beat segments
+    const switches: number[] = [];
+    for (let beat = 0; beat < 40; beat += 0.07) {
+      if (s.advance(beat)) switches.push(s.segmentStart);
+    }
+    expect(switches).toEqual([8, 16, 24, 32]);
+  });
+
+  it('starts each clip from its own first beat', () => {
+    const s = new ShuffleSchedule(2, 4);
+    s.advance(8.5);
+    expect(s.localBeat(8.5)).toBeCloseTo(0.5);
+  });
+
+  it('restarts on the bar containing the current beat', () => {
+    const s = new ShuffleSchedule(8, 4);
+    s.restart(13.7);
+    expect(s.segmentStart).toBe(12);
+    expect(s.segmentEnd).toBe(44);
+    expect(s.localBeat(13.7)).toBeCloseTo(1.7);
+  });
+
+  it('catches up if several segments pass at once, staying on the grid', () => {
+    const s = new ShuffleSchedule(1, 4);
+    expect(s.advance(13)).toBe(true);
+    expect(s.segmentStart).toBe(12);
+  });
+
+  it('does nothing mid-segment', () => {
+    const s = new ShuffleSchedule(4, 4);
+    expect(s.advance(15.9)).toBe(false);
+    expect(s.segmentStart).toBe(0);
+  });
+
+  it('follows a change of segment length', () => {
+    const s = new ShuffleSchedule(8, 4);
+    s.barsPerClip = 2;
+    expect(s.advance(8)).toBe(true);
+    expect(s.segmentStart).toBe(8);
+  });
+});
+
+describe('pickNext', () => {
+  it('never repeats the current clip', () => {
+    const rand = rng(5);
+    let current = 'a';
+    for (let i = 0; i < 50; i++) {
+      const next = pickNext(['a', 'b', 'c'], current, rand)!;
+      expect(next).not.toBe(current);
+      current = next;
+    }
+  });
+
+  it('uses every clip over time', () => {
+    const rand = rng(9);
+    const seen = new Set<string>();
+    let current = 'a';
+    for (let i = 0; i < 50; i++) seen.add((current = pickNext(['a', 'b', 'c', 'd'], current, rand)!));
+    expect(seen.size).toBe(4);
+  });
+
+  it('alternates with two clips', () => {
+    expect(pickNext(['a', 'b'], 'a')).toBe('b');
+    expect(pickNext(['a', 'b'], 'b')).toBe('a');
+  });
+
+  it('moves into the pool from a clip outside it', () => {
+    expect(['a', 'b']).toContain(pickNext(['a', 'b'], 'metronome'));
+  });
+
+  it('copes with one or zero clips', () => {
+    expect(pickNext(['a'], 'a')).toBe('a');
+    expect(pickNext([], 'a')).toBeNull();
+  });
+});
