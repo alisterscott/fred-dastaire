@@ -44,6 +44,15 @@ describe('ShuffleSchedule', () => {
     expect(s.advance(8)).toBe(true);
     expect(s.segmentStart).toBe(8);
   });
+
+  it('can restart on any beat (a new section of the music), keeping its grid from there', () => {
+    const s = new ShuffleSchedule(2, 4);
+    s.restartAt(13);
+    expect(s.localBeat(14.5)).toBe(1.5);
+    expect(s.advance(20.9)).toBe(false);
+    expect(s.advance(21)).toBe(true);
+    expect(s.segmentStart).toBe(21);
+  });
 });
 
 describe('pickNext', () => {

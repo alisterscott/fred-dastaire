@@ -60,6 +60,11 @@ export class BeatClock {
     return this.time ?? 0;
   }
 
+  /** The beat position at `time` (s), near the last advance: where a sound heard then falls in the beat. */
+  positionAt(time: number): number {
+    return this.position + (((time - this.lastTime) * this.bpm) / 60) * this.drive;
+  }
+
   get phase(): number {
     return this.position - Math.floor(this.position);
   }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FFT_SIZE, FrameQueue, HOP, SoundAnalyser, type SoundFrame } from './analysis';
+import { BAND_EDGES, FFT_SIZE, FrameQueue, HOP, SoundAnalyser, type SoundFrame } from './analysis';
 import { ByteSpectrum } from './spectrum';
 
 const RATE = 48_000;
@@ -29,7 +29,7 @@ describe('ByteSpectrum (as AnalyserNode.getByteFrequencyData)', () => {
 });
 
 describe('FrameQueue', () => {
-  const frame = (time: number): SoundFrame => ({ time, onset: 0, level: 0, power: 0 });
+  const frame = (time: number): SoundFrame => ({ time, onset: 0, level: 0, power: 0, bands: [] });
 
   it('hands over what arrived, oldest first, then is empty', () => {
     const q = new FrameQueue();
@@ -79,6 +79,22 @@ describe('SoundAnalyser', () => {
     // Between clicks, nothing.
     expect(frames.filter((f) => clicks.every((t) => Math.abs(f.time - t) > 0.05)).every((f) => f.onset < 0.01)).toBe(true);
     expect(frames.every((f) => f.level >= 0 && f.level <= 255 && f.power >= 0)).toBe(true);
+  });
+
+  it("profiles the sound by band: a bass note and a high note show in their own bands", () => {
+    const binHz = RATE / FFT_SIZE;
+    const profile = (sound: Float32Array) => {
+      const analyser = new SoundAnalyser(RATE);
+      return analyser.push(sound, 0).at(-1)!.bands;
+    };
+    const silence = profile(new Float32Array(FFT_SIZE + HOP));
+    expect(silence).toEqual(new Array(BAND_EDGES.length - 1).fill(0));
+    const bass = profile(sine(2.5 * binHz, 0.01, FFT_SIZE + HOP)); // ~60 Hz
+    const high = profile(sine(300 * binHz, 0.01, FFT_SIZE + HOP)); // ~7 kHz: above what the level and onsets look at
+    const loudest = (bands: number[]) => bands.indexOf(Math.max(...bands));
+    expect(loudest(bass)).toBe(0);
+    expect(loudest(high)).toBe(BAND_EDGES.findIndex((e) => e > 300) - 1);
+    expect(high[0]).toBe(0);
   });
 
   it('starts afresh after a reset', () => {

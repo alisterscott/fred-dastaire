@@ -87,3 +87,14 @@ describe('BeatClock', () => {
     expect(clock.bpm).toBe(140);
   });
 });
+
+describe('positionAt', () => {
+  it('gives the beat position at a time near the last advance, at the current tempo', () => {
+    const clock = new BeatClock();
+    clock.update({ bpm: 120, beatTime: 0, confidence: 1 }, 0);
+    for (let t = 0; t <= 3; t += 0.01) clock.advance(t);
+    const now = clock.position;
+    expect(clock.positionAt(clock.lastTime)).toBe(now);
+    expect(clock.positionAt(clock.lastTime - 0.25)).toBeCloseTo(now - 0.5 * clock.drive, 6); // half a beat at 120 BPM
+  });
+});

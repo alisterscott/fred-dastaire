@@ -28,6 +28,11 @@ export class ShuffleSchedule {
     this.segmentStart = Math.floor(beatPos / this.beatsPerBar) * this.beatsPerBar;
   }
 
+  /** Start a fresh segment on beat `beat` (e.g. where the music moves into a new section). */
+  restartAt(beat: number): void {
+    this.segmentStart = beat;
+  }
+
   /**
    * Move on to the segment containing `beatPos`. Returns true if a segment
    * boundary was crossed, which is when the caller should switch clips.
