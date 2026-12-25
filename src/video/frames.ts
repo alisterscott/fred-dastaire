@@ -88,6 +88,11 @@ export function drawFrameAt(ctx: CanvasRenderingContext2D, set: FrameSet, time: 
   return mix < 0.5 ? a : b;
 }
 
+/** Memory held by a decoded clip: every frame is stored uncompressed as RGBA. */
+export function frameBytes(set: FrameSet): number {
+  return set.frames.length * set.width * set.height * 4;
+}
+
 export function disposeFrames(set: FrameSet): void {
   set.frames.forEach((f) => f.close());
 }

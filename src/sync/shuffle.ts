@@ -55,3 +55,49 @@ export function pickNext<T>(pool: T[], current: T | null, rand: () => number = M
   if (!choices.length) return null;
   return choices[Math.min(choices.length - 1, Math.floor(rand() * choices.length))];
 }
+
+/**
+ * Which clip is on screen and which comes next. Only these two need their
+ * frames in memory, however many clips there are: the next one is decoded in
+ * the background during the current segment, and everything else is freed.
+ */
+export class Rotation<T> {
+  current: T | null = null;
+  /** The clip to cut to at the next boundary (null when not shuffling). */
+  planned: T | null = null;
+  pool: T[] = [];
+
+  constructor(private rand: () => number = Math.random) {}
+
+  /** Put `clip` on screen (picked by hand, or the first clip). */
+  choose(clip: T, shuffling: boolean): void {
+    this.current = clip;
+    this.plan(shuffling);
+  }
+
+  /** Pick what comes next, or nothing when not shuffling. */
+  plan(shuffling: boolean): void {
+    const next = shuffling ? pickNext(this.pool, this.current, this.rand) : null;
+    this.planned = next === this.current ? null : next;
+  }
+
+  /**
+   * At a segment boundary: cut to the planned clip if its frames are ready
+   * (otherwise keep dancing and try again next boundary). Returns the new clip,
+   * or null if nothing changed.
+   */
+  advance(isReady: (clip: T) => boolean): T | null {
+    if (this.planned === null || !isReady(this.planned)) return null;
+    this.current = this.planned;
+    this.plan(true);
+    return this.current;
+  }
+
+  /** Clips whose frames should stay in memory. */
+  keep(): Set<T> {
+    const set = new Set<T>();
+    if (this.current !== null) set.add(this.current);
+    if (this.planned !== null) set.add(this.planned);
+    return set;
+  }
+}

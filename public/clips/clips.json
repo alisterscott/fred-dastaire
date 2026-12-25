@@ -2,23 +2,98 @@
   {
     "id": "duet",
     "title": "Astaire & Goddard: swing duet",
-    "src": ["clips/astaire-goddard-duet.webm", "clips/astaire-goddard-duet.mp4"],
+    "src": [
+      "clips/astaire-goddard-duet.webm",
+      "clips/astaire-goddard-duet.mp4"
+    ],
     "bpm": 100,
     "firstBeat": 0.381,
     "credit": "Fred Astaire and Paulette Goddard in <i>Second Chorus</i> (1940). Public domain in the US. Source: <a href=\"https://archive.org/details/second-chorus-1940_202501\">Internet Archive</a>."
   },
   {
+    "id": "duet-spins",
+    "title": "Astaire & Goddard: spins",
+    "src": [
+      "clips/duet-spins.webm",
+      "clips/duet-spins.mp4"
+    ],
+    "bpm": 98,
+    "firstBeat": 0.467,
+    "credit": "Fred Astaire and Paulette Goddard in <i>Second Chorus</i> (1940). Public domain in the US. Source: <a href=\"https://archive.org/details/second-chorus-1940_202501\">Internet Archive</a>."
+  },
+  {
+    "id": "duet-kicks",
+    "title": "Astaire & Goddard: kicks",
+    "src": [
+      "clips/duet-kicks.webm",
+      "clips/duet-kicks.mp4"
+    ],
+    "bpm": 97,
+    "firstBeat": 0.137,
+    "credit": "Fred Astaire and Paulette Goddard in <i>Second Chorus</i> (1940). Public domain in the US. Source: <a href=\"https://archive.org/details/second-chorus-1940_202501\">Internet Archive</a>."
+  },
+  {
     "id": "solo",
     "title": "Astaire: solo with the orchestra",
-    "src": ["clips/astaire-solo.webm", "clips/astaire-solo.mp4"],
+    "src": [
+      "clips/astaire-solo.webm",
+      "clips/astaire-solo.mp4"
+    ],
     "bpm": 119.6,
     "firstBeat": 0.361,
     "credit": "Fred Astaire in <i>Second Chorus</i> (1940). Public domain in the US. Source: <a href=\"https://archive.org/details/second-chorus-1940_202501\">Internet Archive</a>."
   },
   {
+    "id": "solo-fast",
+    "title": "Astaire: solo, fast finish",
+    "src": [
+      "clips/solo-fast.webm",
+      "clips/solo-fast.mp4"
+    ],
+    "bpm": 126,
+    "firstBeat": 0.266,
+    "credit": "Fred Astaire in <i>Second Chorus</i> (1940). Public domain in the US. Source: <a href=\"https://archive.org/details/second-chorus-1940_202501\">Internet Archive</a>."
+  },
+  {
+    "id": "hat-stand",
+    "title": "Astaire: dancing with a hat-stand",
+    "src": [
+      "clips/rw-hat-stand.webm",
+      "clips/rw-hat-stand.mp4"
+    ],
+    "bpm": 154,
+    "firstBeat": 0.358,
+    "credit": "Fred Astaire in <i>Royal Wedding</i> (1951). Public domain in the US. Source: <a href=\"https://archive.org/details/royal-wedding-1951\">Internet Archive</a>."
+  },
+  {
+    "id": "ceiling",
+    "title": "Astaire: dancing on the ceiling",
+    "src": [
+      "clips/rw-ceiling.webm",
+      "clips/rw-ceiling.mp4"
+    ],
+    "bpm": 120.6,
+    "firstBeat": 0.462,
+    "credit": "Fred Astaire in <i>Royal Wedding</i> (1951). Public domain in the US. Source: <a href=\"https://archive.org/details/royal-wedding-1951\">Internet Archive</a>."
+  },
+  {
+    "id": "vaudeville",
+    "title": "Astaire & Powell: vaudeville",
+    "src": [
+      "clips/rw-vaudeville.webm",
+      "clips/rw-vaudeville.mp4"
+    ],
+    "bpm": 126.8,
+    "firstBeat": 0.178,
+    "credit": "Fred Astaire and Jane Powell in <i>Royal Wedding</i> (1951). Public domain in the US. Source: <a href=\"https://archive.org/details/royal-wedding-1951\">Internet Archive</a>."
+  },
+  {
     "id": "metronome",
     "title": "Metronome (test clip)",
-    "src": ["clips/metronome.webm", "clips/metronome.mp4"],
+    "src": [
+      "clips/metronome.webm",
+      "clips/metronome.mp4"
+    ],
     "bpm": 120,
     "firstBeat": 0,
     "shuffle": false,

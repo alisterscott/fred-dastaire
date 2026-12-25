@@ -48,7 +48,7 @@ The key idea is that one music beat always advances the clip by one beat of the 
    ```sh
    scripts/make-clip.sh source-video/film.mp4 00:41:10 12 my-dance
    ```
-   This writes a WebM and an MP4 copy, for browsers that can't open WebM.
+   This writes a WebM and an MP4 copy, for browsers that can't open WebM. Add `bw` at the end to turn a colour film black and white; a test checks every clip is black and white, for a consistent look.
 3. Measure the dancer's tempo and first beat from the film's own soundtrack, using the same beat detector as the app:
    ```sh
    npm run clip-tempo -- source-video/film.mp4 00:41:10 12
@@ -57,7 +57,10 @@ The key idea is that one music beat always advances the clip by one beat of the 
    Try a few neighbouring start times. If the tempo drifts, the band is speeding up, and a shorter clip will sync more tightly.
 4. Add an entry to `public/clips/clips.json` with that `bpm` and `firstBeat`. Fine-tune them in the app if needed. Link to a specific clip with `?clip=<id>`.
 
-The current clips come from *Second Chorus* (1940), downloaded from the [Internet Archive](https://archive.org/details/second-chorus-1940_202501): the Astaire–Goddard duet (from 995 s, 100 BPM) and Astaire's solo with the orchestra (from 4850 s, about 120 BPM and speeding up). Each is cut from a single unbroken camera take, so scrubbing never jumps across a cut.
+The current clips are each cut from a single unbroken camera take, so scrubbing never jumps across a cut. They come from two public-domain films on the Internet Archive:
+
+- [*Second Chorus*](https://archive.org/details/second-chorus-1940_202501) (1940): the Astaire–Goddard swing duet (three clips from one long take, ~97–100 BPM) and Astaire's solo with the orchestra (two clips; the band speeds up from ~115 to ~127 BPM).
+- [*Royal Wedding*](https://archive.org/details/royal-wedding-1951) (1951), converted from colour to black and white to match: the hat-stand dance (154 BPM: the soundtrack's strong backbeat reads as 77, half the real tempo), dancing on the ceiling (120 BPM) and the vaudeville duet with Jane Powell (127 BPM).
 
 The placeholder **Metronome** clip (a ball that lands on every beat at 120 BPM) comes from `npm run fixtures`. It's useful for checking sync by eye.
 
