@@ -53,8 +53,11 @@ export async function openTabAudio(ctx: AudioContext): Promise<AudioSource> {
   if (!navigator.mediaDevices.getDisplayMedia) {
     throw new Error('This browser cannot capture tab audio. Try Chrome or Edge on desktop.');
   }
+  // (typeof: where CaptureController doesn't exist, the bare name would throw.)
+  const controller = typeof CaptureController !== 'undefined' ? new CaptureController() : undefined;
   // Chrome requires video to be requested to offer audio sharing.
-  const stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
+  const stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true, controller });
+  stayInFront(controller);
   const audio = stream.getAudioTracks();
   stream.getVideoTracks().forEach((t) => t.stop());
   if (audio.length === 0) {
@@ -83,4 +86,18 @@ export async function openFile(ctx: AudioContext, file: File): Promise<AudioSour
     throw (err as Error).name === 'NotSupportedError' ? new Error(`Can't play "${file.name}": unsupported audio format.`) : err;
   }
   return { kind: 'file', label: file.name, node, mediaTime: () => el.currentTime, stop };
+}
+
+/**
+ * Chrome switches to the tab you share, leaving the dancer behind. Ask it to stay
+ * on this page ("Conditional Focus", Chrome and Edge 109+). It must be asked at
+ * once, in the same task that sharing started in. Sharing a whole screen has
+ * nothing to switch to, so the request is refused then: that's fine.
+ */
+export function stayInFront(controller: Pick<CaptureController, 'setFocusBehavior'> | undefined): void {
+  try {
+    controller?.setFocusBehavior?.('no-focus-change');
+  } catch {
+    // A whole screen, or a browser that doesn't offer the choice.
+  }
 }
