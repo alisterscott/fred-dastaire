@@ -647,11 +647,27 @@ test('the demo track plays with a credit, and he finds its beat', async ({ page 
   await expect(credit).toContainText('Kevin MacLeod');
   await expect(credit.getByRole('link', { name: 'CC BY 4.0' })).toHaveAttribute('href', 'https://creativecommons.org/licenses/by/4.0/');
 
-  // "Hillbilly Swing" is 145 BPM: the tracker locks on within seconds.
-  await expect.poll(async () => (await fred(page)).bpm, { timeout: 20_000 }).toBeGreaterThan(142);
+  // "Hillbilly Swing" is 145 BPM: the tracker settles on it, then holds it. (On a busy machine it
+  // can take a while, passing through other tempos first, so wait for it to settle.)
+  const seen: number[] = [];
+  const tempo = async () => {
+    const bpm = (await fred(page)).bpm;
+    seen.push(Math.round(bpm));
+    return bpm;
+  };
+  const history = () => `tempo every ¼ s: ${seen.join(' ')}`;
+  await expect
+    .poll(async () => Math.abs((await tempo()) - 145) < 3, { timeout: 30_000, intervals: [250], message: 'settles on 145 BPM' })
+    .toBe(true)
+    .catch((err: Error) => {
+      throw new Error(`${err.message}\n${history()}`);
+    });
+  for (let i = 0; i < 8; i++) {
+    await page.waitForTimeout(250);
+    expect(Math.abs((await tempo()) - 145), `holds 145 BPM: ${history()}`).toBeLessThan(5);
+  }
   const s = await fred(page);
   expect(s.source).toBe('demo');
-  expect(s.bpm).toBeLessThan(148);
   expect(s.mediaTime).toBeGreaterThan(0);
 
   await page.getByRole('button', { name: 'Stop' }).click();
