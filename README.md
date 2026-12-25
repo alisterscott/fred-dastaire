@@ -63,7 +63,7 @@ The key idea is that one music beat always advances the clip by one beat of the 
 The current clips are each cut from a single unbroken camera take, so scrubbing never jumps across a cut. They come from two public-domain films on the Internet Archive:
 
 - [*Second Chorus*](https://archive.org/details/second-chorus-1940_202501) (1940): the Astaire–Goddard swing duet (three clips from one long take, ~97–100 BPM) and Astaire's solo with the orchestra (two clips; the band speeds up from ~115 to ~127 BPM).
-- [*Royal Wedding*](https://archive.org/details/royal-wedding-1951) (1951), converted from colour to black and white to match: the hat-stand dance (154 BPM: the soundtrack's strong backbeat reads as 77, half the real tempo), dancing on the ceiling (120 BPM) and the vaudeville duet with Jane Powell (127 BPM).
+- [*Royal Wedding*](https://archive.org/details/royal-wedding-1951) (1951), converted from colour to black and white to match: the hat-stand dance (77 BPM, checked by eye: his steps match the music best at this tempo), dancing on the ceiling (120 BPM) and the vaudeville duet with Jane Powell (127 BPM).
 
 The placeholder **Metronome** clip (a ball that lands on every beat at 120 BPM) comes from `npm run fixtures`. It's useful for checking sync by eye.
 
