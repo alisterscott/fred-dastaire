@@ -109,6 +109,11 @@ export class ClipLibrary {
     return this.rotation.planned;
   }
 
+  /** Whether the planned clip has finished decoding, so a cut now would change clips. */
+  get nextReady(): boolean {
+    return !!this.rotation.planned?.frames;
+  }
+
   add(clip: Clip): void {
     this.clips.set(clip.id, clip);
     this.updatePool();

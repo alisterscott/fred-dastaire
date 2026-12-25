@@ -50,6 +50,18 @@ export class ShuffleSchedule {
   }
 }
 
+/** A cut this soon (beats) after the last one would look like a stutter: a new section then just carries on. */
+export const MIN_CUT_BEATS = 4;
+
+/**
+ * Whether to cut where a new section began on `beat`: when shuffling, not too
+ * soon after the last cut, and only if the next clip is ready (otherwise the
+ * cut would only jump back to the start of the clip on screen).
+ */
+export function cutsAtSection(beat: number, s: { shuffling: boolean; segmentStart: number; nextReady: boolean }): boolean {
+  return s.shuffling && s.nextReady && beat - s.segmentStart >= MIN_CUT_BEATS;
+}
+
 /**
  * Pick a random clip from `pool`, never repeating `current` (unless it is the only
  * choice). Returns null for an empty pool.

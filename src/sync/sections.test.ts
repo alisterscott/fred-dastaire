@@ -70,4 +70,11 @@ describe('SectionDetector', () => {
     play(e, 0, 40, verse);
     expect(play(e, 45, 30, chorus)).toEqual([]); // a gap (the music stopped): starting afresh
   });
+
+  it('counts a frame placed a hair behind the beat it is collecting in that beat, rather than starting afresh', () => {
+    const d = new SectionDetector();
+    play(d, 0, 40, verse);
+    d.push(39.98, verse(), 120); // the clock nudged back across the beat line
+    expect(play(d, 40, 2, chorus)).toEqual([40]);
+  });
 });

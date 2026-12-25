@@ -23,7 +23,7 @@ import {
 } from './sync/chorus';
 import { clipBeatCount, clipTimeFor, speedRatio, type Mode } from './sync/choreo';
 import { wantedEnergy, type Energy } from './sync/energyMatch';
-import { ShuffleSchedule } from './sync/shuffle';
+import { ShuffleSchedule, cutsAtSection } from './sync/shuffle';
 import { initFullscreen } from './ui/fullscreen';
 import { initShare } from './ui/share';
 import { SessionStats, statsLines, type StatsReading } from './ui/stats';
@@ -376,9 +376,6 @@ function setMosaic(m: Mosaic) {
   sizeCanvas();
 }
 
-/** A cut this soon after the last one would look like a stutter: a new section then just carries on. */
-const MIN_CUT_BEATS = 4;
-
 /**
  * Cut to the planned clip, if it has finished decoding: at each segment boundary,
  * and where the music moves into a new section (which starts a segment there,
@@ -389,7 +386,7 @@ function shuffleStep(beatPos: number) {
   if (section !== null && engine) {
     // On the dancer's beats, which include the sync offset.
     const beat = Math.round(section + beatPos - engine.clock.position);
-    const cut = ui.shuffle.checked && beat - schedule.segmentStart >= MIN_CUT_BEATS;
+    const cut = cutsAtSection(beat, { shuffling: ui.shuffle.checked, segmentStart: schedule.segmentStart, nextReady: library.nextReady });
     log(sections, { beat, cut });
     if (cut) {
       schedule.restartAt(beat);

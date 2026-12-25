@@ -45,10 +45,12 @@ export class SectionDetector {
   push(beat: number, bands: ArrayLike<number>, bpm: number): number | null {
     if (Math.abs(bpm / this.bpm - 1) > TEMPO_JUMP) this.reset();
     this.bpm = bpm;
-    const index = Math.floor(beat);
+    let index = Math.floor(beat);
     let found: number | null = null;
+    // A frame placed a hair before the beat being collected (the clock nudging its phase): count it in that beat.
+    if (this.beat !== null && index < this.beat) index = this.beat;
     if (this.beat !== null && index !== this.beat) {
-      // The next beat: judge the one just finished. (After a gap, or going back, start again.)
+      // The next beat: judge the one just finished. (After a gap, start again.)
       if (index === this.beat + 1) found = this.finish(this.beat);
       else this.reset();
       this.sum = [];
