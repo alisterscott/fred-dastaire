@@ -27,6 +27,8 @@ Then, optionally:
 - **Dancers** makes a chorus line, either in step or *a beat apart*, where each dancer copies the one before a beat later, so every move ripples along the line (across, then down). After a shuffle cut they join in one by one. *3* puts three side by side; *Fill the screen* picks a grid of 4 to 8 to suit the screen in full screen (2 across and 4 down on a phone held upright, 4 by 2 on its side), and shows 3 by 2 on the page. With shuffle on, every other cut merges a 2 by 2 block of the grid into one big dancer (two blocks where they fit), in a different place each time.
 - **Full screen** (or press **F**, or double-click the picture) hides all the controls. Press **Esc** or double-click to come back.
 
+Your choices (clip, style, dancers, shuffle and the sync offset) are remembered in your browser for next time. The address bar always holds a link to the set-up, listing only what differs from the defaults, e.g. `?style=rock&dancers=fill-canon&shuffle=4`; **Share link** shares it (the share sheet on phones; copied on computers). A link opens exactly its set-up, whatever was remembered, while the plain address opens the page as you left it. A link to a clip (`?clip=<id>`) turns shuffle off unless it says otherwise. The sync offset is never shared, as it depends on each device's audio delay; nor are your own videos, which only exist on your device. Music never starts by itself: browsers need a tap.
+
 ## How it works
 
 ```
@@ -50,6 +52,7 @@ audio source ─► AnalyserNode ─► OnsetDetector ─► TempoTracker ─►
 | [src/video/mp4.ts](src/video/mp4.ts) | A small MP4 reader: finds the H.264 frames for WebCodecs |
 | [src/clips/library.ts](src/clips/library.ts) | The clip list: decodes clips, keeps only the current and next in memory, skips clips that fail to load |
 | [src/ui/fullscreen.ts](src/ui/fullscreen.ts) | Full-screen mode |
+| [src/ui/settings.ts](src/ui/settings.ts) | Remembers settings between visits, and turns them into links and back |
 | [src/main.ts](src/main.ts) | Wires it all to the page. `fred.snapshot()` in the console (and the tests) shows the app's state |
 
 The key idea is that one music beat always advances the clip by one beat of the *dancer's* tempo. A clip's tempo and first beat are set in [public/clips/clips.json](public/clips/clips.json) and can be adjusted live under *Fine-tuning*.
