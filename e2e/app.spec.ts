@@ -494,6 +494,92 @@ test('the file pickers can be opened from the keyboard', async ({ page }) => {
   }
 });
 
+test('a chorus line of 3 dances side by side, in step', async ({ page }) => {
+  await openWithMetronome(page);
+  await page.getByLabel('Dancers').selectOption('3 in step');
+  // Three copies of the middle of the 480×360 frame (360 px each) with 5 px gaps.
+  expect((await fred(page)).canvas).toEqual({ width: 3 * 360 + 2 * 5, height: 360 });
+  await page.locator('#src-file').setInputFiles(fixture('click-120.wav'));
+  await expect.poll(async () => (await fred(page)).drive, { timeout: 15_000 }).toBeGreaterThan(0.9);
+  for (let i = 0; i < 5; i++) {
+    const { clipTimes } = await fred(page);
+    expect(clipTimes).toHaveLength(3);
+    expect(new Set(clipTimes).size).toBe(1);
+    await page.waitForTimeout(200);
+  }
+});
+
+test('in a chorus line "a beat apart", each dancer copies the one before a beat later', async ({ page }) => {
+  test.setTimeout(45_000);
+  await openWithMetronome(page);
+  await page.getByLabel('Style').selectOption('loop'); // plain looping keeps the arithmetic simple
+  await page.getByLabel('Dancers').selectOption('Fill the screen, a beat apart'); // 3 × 2 on the page
+  expect((await fred(page)).chorus).toEqual({ cols: 3, rows: 2, lag: 1 });
+  await page.locator('#src-file').setInputFiles(fixture('click-120.wav'));
+  // Wait until the leader is 5 beats in, so even the last dancer has started.
+  await expect.poll(async () => (await fred(page)).beat, { timeout: 15_000 }).toBeGreaterThan(7);
+  for (let i = 0; i < 5; i++) {
+    const { clipTimes, timing } = await fred(page);
+    expect(clipTimes).toHaveLength(6);
+    // The metronome clip at 120 BPM: a beat of music is half a second of clip; it loops every 8 s.
+    const loop = timing!.duration;
+    for (let k = 1; k < 6; k++) {
+      const behind = (clipTimes[0] - clipTimes[k] + loop) % loop;
+      expect(behind, `dancer ${k + 1}`).toBeCloseTo(0.5 * k, 1);
+    }
+    await page.waitForTimeout(250);
+  }
+});
+
+test('"Fill the screen" fits the grid to the screen in full screen, following rotation', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 }); // a phone held upright
+  // Like an iPhone, which has no Fullscreen API: full screen is the page's own layout.
+  await page.addInitScript(() => {
+    // @ts-expect-error: removing it
+    delete Element.prototype.requestFullscreen;
+  });
+  await openWithMetronome(page);
+  await page.getByLabel('Dancers').selectOption('Fill the screen, in step');
+  expect((await fred(page)).chorus).toMatchObject({ cols: 3, rows: 2 }); // on the page: a preview
+  await page.getByRole('button', { name: 'Full screen' }).click();
+  await expect.poll(async () => (await fred(page)).chorus).toMatchObject({ cols: 2, rows: 4 });
+  await page.setViewportSize({ width: 844, height: 390 }); // turned on its side
+  await expect.poll(async () => (await fred(page)).chorus).toMatchObject({ cols: 4, rows: 2 });
+  const { canvas } = await fred(page);
+  expect(canvas.width / canvas.height).toBeCloseTo(2, 0); // about the screen's shape
+  await page.keyboard.press('Escape');
+  await expect.poll(async () => (await fred(page)).chorus).toMatchObject({ cols: 3, rows: 2 });
+});
+
+test('"Fill the screen" merges panels into bigger ones at shuffle cuts, alternating with individual panels', async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.goto('/'); // the duet, with shuffle on
+  await expect.poll(async () => (await fred(page)).frameCount, { timeout: 30_000 }).toBe(240);
+  await page.getByLabel('Dancers').selectOption('Fill the screen, a beat apart'); // 3 × 2 on the page
+  await page.locator('#shuffle-bars').selectOption('2'); // a cut every 4 s at 120 BPM
+  await page.getByRole('button', { name: 'Microphone' }).click();
+
+  const merged: boolean[] = [];
+  await expect
+    .poll(
+      async () => {
+        const s = await fred(page);
+        merged.push(s.mosaic.some((p) => p.span === 2));
+        return s.switches.length;
+      },
+      { timeout: 60_000, intervals: [250] },
+    )
+    .toBeGreaterThanOrEqual(3);
+
+  const { switches, mosaicChanges, mosaic } = await fred(page);
+  // Layouts change only at cuts, alternating merged and individual.
+  expect(mosaicChanges.map((c) => c.beat)).toEqual(switches.map((s) => s.beat));
+  mosaicChanges.forEach((c, i) => expect(c.merged).toBe(i % 2 === 0));
+  expect(merged).toContain(true);
+  // A merged 3 × 2 has 3 dancers (one big), an individual one 6.
+  expect(mosaic.length).toBe(mosaic.some((p) => p.span === 2) ? 3 : 6);
+});
+
 test('style can be switched, with a hint saying what each style does', async ({ page }) => {
   await page.goto('/?clip=metronome');
   const style = page.getByLabel('Style');

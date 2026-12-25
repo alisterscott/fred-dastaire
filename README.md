@@ -23,6 +23,7 @@ Then, optionally:
 
 - **Shuffle clips** (on by default, every 8 bars) cuts to a different clip every 2, 4, 8 or 16 bars, exactly on the bar line, with each clip starting from its first beat. The metronome test clip is never shuffled in.
 - **Style** sets how each clip plays. *Auto* (the default) dances straight through (ping-pong) while the music is loud, and rocks gently back and forth in quiet passages: about 6 dB below the song's loud parts, judged against the song itself so the volume doesn't matter. It changes only on a bar line, carrying on from the frame on screen, and takes a few seconds to notice a change. The fixed styles are *Loop* (forwards, then back to the start), *Ping-pong* (forwards to the end, then backwards) and *Rock back and forth* (on every beat, drifting slowly on through the clip). Styles apply to every clip, but Loop and Ping-pong only differ once a clip reaches its end, so with short shuffle cuts you may only notice Rock.
+- **Dancers** makes a chorus line, either in step or *a beat apart*, where each dancer copies the one before a beat later, so every move ripples along the line (across, then down). After a shuffle cut they join in one by one. *3* puts three side by side; *Fill the screen* picks a grid of 4 to 8 to suit the screen in full screen (2 across and 4 down on a phone held upright, 4 by 2 on its side), and shows 3 by 2 on the page. With shuffle on, every other cut merges a 2 by 2 block of the grid into one big dancer (two blocks where they fit), in a different place each time.
 - **Full screen** (or press **F**, or double-click the picture) hides all the controls. Press **Esc** or double-click to come back.
 
 ## How it works
@@ -40,6 +41,7 @@ audio source ─► AnalyserNode ─► OnsetDetector ─► TempoTracker ─►
 | [src/sync/tempo.ts](src/sync/tempo.ts) | Finds BPM (autocorrelation) and where the beats fall (comb filter) |
 | [src/sync/beatClock.ts](src/sync/beatClock.ts) | Smooth beat counter that never jumps backwards and eases to a stop in silence |
 | [src/sync/choreo.ts](src/sync/choreo.ts) | Maps beat position to clip time: Loop, Ping-pong, Rock |
+| [src/sync/chorus.ts](src/sync/chorus.ts) | Chorus line: lays out the dancers in a row or a grid that fits the screen, merges 2 × 2 blocks into big panels at shuffle cuts, and remembers the leader's moves so followers can copy them a beat later |
 | [src/sync/autoStyle.ts](src/sync/autoStyle.ts) | Auto style: measures loudness against the song's loud parts, and switches between Ping-pong and Rock on bar lines |
 | [src/sync/shuffle.ts](src/sync/shuffle.ts) | When to cut to another clip (on bar lines) and which one (never the same twice) |
 | [src/video/frames.ts](src/video/frames.ts) | Decodes a clip into memory once, because `<video>` can't play backwards or seek every frame. Downloads it first, then decodes with WebCodecs, or a `<video>` element where WebCodecs isn't available |

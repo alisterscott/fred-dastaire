@@ -8,7 +8,7 @@
 
 const IDLE_MS = 2500;
 
-export function initFullscreen(button: HTMLElement, stage: HTMLElement) {
+export function initFullscreen(button: HTMLElement, stage: HTMLElement, onChange: (on: boolean) => void = () => {}) {
   const body = document.body;
   let idleTimer = 0;
   /** Set while we leave browser full screen ourselves, so that event isn't mistaken for the user pressing Esc. */
@@ -20,6 +20,7 @@ export function initFullscreen(button: HTMLElement, stage: HTMLElement) {
     if (on === isImmersive()) return;
     body.classList.toggle('immersive', on);
     button.setAttribute('aria-pressed', String(on));
+    onChange(on);
     if (on) {
       if (!document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => {});
       nudge();

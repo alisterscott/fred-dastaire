@@ -197,15 +197,28 @@ export function framesAt(time: number, fps: number, count: number): { a: number;
   return { a, b, mix: pos - a };
 }
 
-/** Draw the frame for `time`, cross-fading adjacent frames so slow motion stays smooth. */
-export function drawFrameAt(ctx: CanvasRenderingContext2D, set: FrameSet, time: number): number {
+/** Which part of the frame to draw (from sx, sw wide, full height), and where on the canvas and how big. */
+export interface DrawArea {
+  sx: number;
+  sw: number;
+  dx: number;
+  dy: number;
+  dw: number;
+  dh: number;
+}
+
+/**
+ * Draw the frame for `time`, cross-fading adjacent frames so slow motion stays
+ * smooth: the whole frame over the whole canvas, or part of it into an area.
+ */
+export function drawFrameAt(ctx: CanvasRenderingContext2D, set: FrameSet, time: number, area?: DrawArea): number {
   const { a, b, mix } = framesAt(time, set.fps, set.frames.length);
-  const { width, height } = ctx.canvas;
+  const { sx, sw, dx, dy, dw, dh } = area ?? { sx: 0, sw: set.width, dx: 0, dy: 0, dw: ctx.canvas.width, dh: ctx.canvas.height };
   ctx.globalAlpha = 1;
-  ctx.drawImage(set.frames[a], 0, 0, width, height);
+  ctx.drawImage(set.frames[a], sx, 0, sw, set.height, dx, dy, dw, dh);
   if (mix > 0.05 && b !== a) {
     ctx.globalAlpha = mix;
-    ctx.drawImage(set.frames[b], 0, 0, width, height);
+    ctx.drawImage(set.frames[b], sx, 0, sw, set.height, dx, dy, dw, dh);
     ctx.globalAlpha = 1;
   }
   return mix < 0.5 ? a : b;
