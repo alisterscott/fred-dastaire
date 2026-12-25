@@ -129,7 +129,7 @@ test('a clip that will not load is reported, and the menu stays on the clip stil
   await openWithMetronome(page);
   await page.route('**/clips/astaire-solo.*', (route) => route.fulfill({ status: 404 }));
   await page.locator('#clip').selectOption('solo');
-  await expect(page.locator('#status')).toHaveText(/Couldn't load "Astaire: solo/, { timeout: 20_000 });
+  await expect(page.locator('#status')).toHaveText(/Couldn't load "Astaire: solo.*HTTP 404/, { timeout: 20_000 });
   await expect(page.locator('#clip')).toHaveValue('metronome');
   expect((await fred(page)).clip).toBe('metronome');
 });
@@ -403,6 +403,24 @@ test('keeps the screen awake while music is connected, so a phone does not sleep
   await expect.poll(calls).toEqual(['request']);
   await page.getByRole('button', { name: 'Stop' }).click();
   await expect.poll(calls).toEqual(['request', 'release']);
+});
+
+test('shows which version is running, matching the deployed version.json', async ({ page }) => {
+  await page.goto('/?clip=metronome');
+  const live = await page.evaluate(async () => (await fetch('version.json')).json());
+  expect(live.version).toMatch(/^[0-9a-f]{7,}$|^dev$/);
+  await expect(page.locator('#version')).toContainText(`Version ${live.version} (${live.date})`);
+  await expect(page.getByRole('button', { name: /new version/ })).toBeHidden();
+});
+
+test('offers a reload when a newer version has been deployed', async ({ page }) => {
+  await page.route('**/version.json', (route) => route.fulfill({ json: { version: 'abc1234', date: '2099-01-01' } }));
+  await page.goto('/?clip=metronome');
+  const reload = page.getByRole('button', { name: 'A new version is out: reload' });
+  await expect(reload).toBeVisible();
+  await page.unroute('**/version.json');
+  await reload.click();
+  await expect(reload).toBeHidden(); // reloaded, and now up to date
 });
 
 test('the file pickers can be opened from the keyboard', async ({ page }) => {

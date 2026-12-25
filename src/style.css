@@ -218,6 +218,21 @@ footer a {
   color: var(--accent);
 }
 
+.version {
+  display: flex;
+  gap: 0.6rem;
+  align-items: center;
+  justify-content: center;
+  margin: 0.5rem 0 0;
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+.version button {
+  font-size: 0.75rem;
+  padding: 0.2rem 0.6rem;
+}
+
 /* ---------- full screen ---------- */
 
 .exit-hint {
@@ -232,7 +247,8 @@ body.immersive header,
 body.immersive .readout,
 body.immersive .controls,
 body.immersive .help,
-body.immersive footer {
+body.immersive footer,
+body.immersive .version {
   display: none;
 }
 

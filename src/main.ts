@@ -10,6 +10,7 @@ import { AutoStyle, STYLES, type Style } from './sync/autoStyle';
 import { clipBeatCount, clipTimeFor, speedRatio, type Mode } from './sync/choreo';
 import { ShuffleSchedule } from './sync/shuffle';
 import { initFullscreen } from './ui/fullscreen';
+import { initVersion } from './ui/version';
 import { initWakeLock } from './ui/wakeLock';
 import { drawFrameAt, extractFirstPlayable } from './video/frames';
 
@@ -46,6 +47,7 @@ const ui = {
   offsetOut: $<HTMLOutputElement>('offset-out'),
   fullscreen: $<HTMLButtonElement>('fullscreen'),
   credit: $('credit'),
+  version: $('version'),
 };
 
 /**
@@ -203,7 +205,8 @@ function menuGroup(label: string): HTMLOptGroupElement {
 }
 
 async function loadClipList() {
-  const res = await fetch(new URL('clips/clips.json', document.baseURI));
+  // 'no-cache' asks the server whether the list changed (cheap if not), so a new deploy's clips show at once.
+  const res = await fetch(new URL('clips/clips.json', document.baseURI), { cache: 'no-cache' });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const entries: ClipEntry[] = await res.json();
   for (const e of entries) addClip(clipFromEntry(e, document.baseURI), e.group);
@@ -279,6 +282,7 @@ ui.offset.addEventListener('input', () => {
 });
 
 initFullscreen(ui.fullscreen, ui.stage);
+initVersion(ui.version);
 
 // ---------- render loop ----------
 
