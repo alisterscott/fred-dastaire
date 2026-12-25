@@ -325,3 +325,16 @@ describe('clips that match the energy', () => {
     expect(lib.planned!.id).toBe('b');
   });
 });
+
+describe('nextReady', () => {
+  it('says whether the planned clip has decoded', async () => {
+    const { lib, fake } = setup();
+    lib.choose(lib.clips.get('a')!);
+    await fake.finish('a');
+    expect(lib.nextReady).toBe(false); // not shuffling: nothing planned
+    lib.setShuffling(true);
+    expect(lib.nextReady).toBe(false);
+    await fake.finish(lib.planned!.id);
+    expect(lib.nextReady).toBe(true);
+  });
+});

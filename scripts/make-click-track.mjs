@@ -56,6 +56,13 @@ export function writeClickTracks(dir = new URL('../e2e/fixtures/', import.meta.u
   // and for clips that match the energy (which needs time for a couple of cuts after it's loud again).
   const quietMiddle = (t) => (t >= 8 && t < 18 ? 0.2 : 1);
   writeFileSync(new URL('click-120-quiet-middle.wav', dir), wav(clickTrack(120, 40, quietMiddle)));
+  // The same beat, and from 20 s (beat 40) an organ chord too: a new section, for cuts on section changes.
+  const section = clickTrack(120, 30);
+  for (let i = 20 * RATE; i < section.length; i++) {
+    const t = i / RATE;
+    for (const f of [220, 277.2, 329.6, 440]) section[i] += 0.06 * Math.sin(2 * Math.PI * f * t);
+  }
+  writeFileSync(new URL('click-120-new-section.wav', dir), wav(section));
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

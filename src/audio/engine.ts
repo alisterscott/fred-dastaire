@@ -10,11 +10,12 @@
 
 import { OnsetDetector } from './onset';
 import type { AudioSource } from './sources';
-import { FFT_SIZE, FrameQueue, LEVEL_BINS, bandLevel, type SoundFrame } from './analysis';
+import { FFT_SIZE, FrameQueue, LEVEL_BINS, bandLevel, bandProfile, type SoundFrame } from './analysis';
 import workletUrl from './soundWorklet?worker&url';
 import { TempoTracker, type TempoEstimate } from '../sync/tempo';
 import { BeatClock } from '../sync/beatClock';
 import { EnergyTracker, meanSquare } from '../sync/autoStyle';
+import { SectionDetector } from '../sync/sections';
 
 /** Held spectrum level (0..255) below which input counts as silence. */
 const SILENCE_LEVEL = 4;
@@ -31,6 +32,8 @@ export class AudioEngine {
   readonly clock = new BeatClock();
   /** How loud the music is now against its loud parts, for the Auto style. */
   readonly energy = new EnergyTracker();
+  /** Where the music moves into a new section, for the shuffle to cut there. */
+  readonly sections = new SectionDetector();
 
   source: AudioSource | null = null;
   lastEstimate: TempoEstimate | null = null;
@@ -47,6 +50,8 @@ export class AudioEngine {
   private arrived = new FrameQueue();
   private lastFrameTime: number | null = null;
   private lastEstimateAt = -Infinity;
+  /** The beat (of the clock) the latest new section began on, until taken. */
+  private newSection: number | null = null;
 
   constructor() {
     this.ctx = new AudioContext({ latencyHint: 'interactive' });
@@ -108,6 +113,15 @@ export class AudioEngine {
     this.lastEstimate = null;
     this.level = 0;
     this.energy.reset();
+    this.sections.reset();
+    this.newSection = null;
+  }
+
+  /** The beat (of the clock) a new section of the music began on, if one has since the last call. */
+  takeSection(): number | null {
+    const beat = this.newSection;
+    this.newSection = null;
+    return beat;
   }
 
   /** Audio-clock time, shifted back by half the FFT window (when the analysed sound happened). */
@@ -123,7 +137,14 @@ export class AudioEngine {
       } else {
         this.analyser.getByteFrequencyData(this.spectrum);
         this.analyser.getFloatTimeDomainData(this.waveform);
-        this.take({ time: now, onset: this.onsets.push(this.spectrum), level: bandLevel(this.spectrum, LEVEL_BINS), power: meanSquare(this.waveform) });
+        const lower = this.spectrum.subarray(0, LEVEL_BINS);
+        this.take({
+          time: now,
+          onset: this.onsets.push(lower),
+          level: bandLevel(lower, LEVEL_BINS),
+          power: meanSquare(this.waveform),
+          bands: bandProfile(this.spectrum),
+        });
       }
 
       if (now - this.lastEstimateAt >= ESTIMATE_INTERVAL) {
@@ -137,7 +158,7 @@ export class AudioEngine {
     this.clock.advance(now);
   }
 
-  /** One analysis of the sound: the level, the power (for Auto) and the onset strength (for the tempo). */
+  /** One analysis of the sound: the level, the power (for Auto), the onset strength (for the tempo) and its profile (for sections). */
   private take(frame: SoundFrame): void {
     const dt = this.lastFrameTime === null ? 0 : Math.max(0, frame.time - this.lastFrameTime);
     this.lastFrameTime = frame.time;
@@ -145,6 +166,12 @@ export class AudioEngine {
     // Silence isn't a quiet passage: only music counts towards loudness.
     if (this.level >= SILENCE_LEVEL) this.energy.push(frame.power, dt);
     this.tempo.addSample(frame.time, frame.onset);
+    // Sections only make sense in beats, so only while following a tempo.
+    const { clock } = this;
+    if (clock.bpm > 0 && clock.drive > 0.5 && this.level >= SILENCE_LEVEL) {
+      const found = this.sections.push(clock.positionAt(frame.time), frame.bands, clock.bpm);
+      if (found !== null) this.newSection = found;
+    }
   }
 }
 

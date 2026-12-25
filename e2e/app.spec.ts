@@ -893,3 +893,24 @@ test('shuffle cuts to calm clips in a quiet passage and lively ones when the mus
   expect((await fred(page)).mediaTime).toBeGreaterThan(18); // not before the music is loud again
   await expect.poll(async () => lively.includes((await fred(page)).clip!), { timeout: 15_000, intervals: [250], message: 'cuts to a lively clip' }).toBe(true);
 });
+
+// ---------- cuts on section changes ----------
+
+test('shuffle cuts where the music moves into a new section, and carries on its bars from there', async ({ page }) => {
+  test.setTimeout(60_000);
+  await openWithMetronome(page);
+  await page.locator('#shuffle-bars').selectOption('16'); // 32 s at 120 BPM: no regular cut during the track
+  await page.locator('#shuffle').check();
+  // 120 BPM; from 20 s an organ chord joins the beat.
+  await page.locator('#src-file').setInputFiles(fixture('click-120-new-section.wav'));
+
+  await expect.poll(async () => (await fred(page)).mediaTime ?? 0, { timeout: 25_000 }).toBeGreaterThan(19.5);
+  expect((await fred(page)).sections).toEqual([]); // nothing new before then
+
+  await expect.poll(async () => (await fred(page)).sections.length, { timeout: 5_000, intervals: [100] }).toBe(1);
+  const s = await fred(page);
+  expect(s.mediaTime).toBeLessThan(22); // heard within about a beat
+  expect(s.sections[0].cut).toBe(true);
+  expect(s.switches).toEqual([{ beat: s.sections[0].beat, id: s.clip, why: 'section' }]);
+  expect(s.clip).not.toBe('metronome');
+});

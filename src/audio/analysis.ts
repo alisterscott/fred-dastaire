@@ -13,8 +13,15 @@ import { ByteSpectrum } from './spectrum';
 export const FFT_SIZE = 2048;
 /** Samples between analyses (~16 ms at 48 kHz, like one look per screen refresh). A multiple of the 128-sample render quantum. */
 export const HOP = 768;
-/** Bins used for the level (bass to ~6 kHz at 48 kHz; higher bins are mostly empty). */
+/** Bins used for the level and onsets (bass to ~6 kHz at 48 kHz). */
 export const LEVEL_BINS = 256;
+/**
+ * Where the bands of the sound's profile start and end, in bins (each ~23 Hz at
+ * 48 kHz): bass, low and high mids, presence and treble, up to ~12 kHz. Roughly
+ * an octave or more each, so a new instrument coming in shows in one or two.
+ */
+export const BAND_EDGES = [0, 4, 10, 24, 56, 128, 256, 512];
+const PROFILE_BINS = BAND_EDGES[BAND_EDGES.length - 1];
 
 export interface SoundFrame {
   /** Audio-clock time (s) of the middle of the sound analysed. */
@@ -25,6 +32,8 @@ export interface SoundFrame {
   level: number;
   /** Mean square of the samples (power). */
   power: number;
+  /** The sound's profile: the level (0..255, i.e. dB) of each band between BAND_EDGES. */
+  bands: number[];
 }
 
 /**
@@ -57,6 +66,17 @@ export class FrameQueue {
   }
 }
 
+/** The level of each band between BAND_EDGES (average spectrum value, 0..255). */
+export function bandProfile(spectrum: ArrayLike<number>): number[] {
+  const out: number[] = [];
+  for (let b = 0; b + 1 < BAND_EDGES.length; b++) {
+    let sum = 0;
+    for (let i = BAND_EDGES[b]; i < BAND_EDGES[b + 1]; i++) sum += spectrum[i] ?? 0;
+    out.push(sum / (BAND_EDGES[b + 1] - BAND_EDGES[b]));
+  }
+  return out;
+}
+
 /** Average of the first `bins` spectrum bins (0..255): the input level right now. */
 export function bandLevel(spectrum: ArrayLike<number>, bins: number): number {
   const n = Math.min(bins, spectrum.length);
@@ -67,7 +87,7 @@ export function bandLevel(spectrum: ArrayLike<number>, bins: number): number {
 
 export class SoundAnalyser {
   private readonly spectrum = new ByteSpectrum(FFT_SIZE);
-  private readonly bins = new Uint8Array(LEVEL_BINS);
+  private readonly bins = new Uint8Array(PROFILE_BINS);
   private readonly onsets = new OnsetDetector();
   /** The last FFT_SIZE samples, oldest first (a ring buffer, unrolled for each analysis). */
   private readonly ring = new Float32Array(FFT_SIZE);
@@ -110,7 +130,8 @@ export class SoundAnalyser {
       this.window[i] = v;
       power += v * v;
     }
-    const spectrum = this.spectrum.compute(this.window, LEVEL_BINS, this.bins);
-    return { time, onset: this.onsets.push(spectrum), level: bandLevel(spectrum, LEVEL_BINS), power: power / FFT_SIZE };
+    const spectrum = this.spectrum.compute(this.window, PROFILE_BINS, this.bins);
+    const lower = spectrum.subarray(0, LEVEL_BINS); // (the onset detector is tuned on these)
+    return { time, onset: this.onsets.push(lower), level: bandLevel(lower, LEVEL_BINS), power: power / FFT_SIZE, bands: bandProfile(spectrum) };
   }
 }

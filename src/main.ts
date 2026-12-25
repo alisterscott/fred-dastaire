@@ -23,7 +23,7 @@ import {
 } from './sync/chorus';
 import { clipBeatCount, clipTimeFor, speedRatio, type Mode } from './sync/choreo';
 import { wantedEnergy, type Energy } from './sync/energyMatch';
-import { ShuffleSchedule } from './sync/shuffle';
+import { ShuffleSchedule, cutsAtSection } from './sync/shuffle';
 import { initFullscreen } from './ui/fullscreen';
 import { initShare } from './ui/share';
 import { SessionStats, statsLines, type StatsReading } from './ui/stats';
@@ -132,7 +132,9 @@ const CUSTOM_PREFIX = 'custom-';
 /** What was last drawn, so an unchanged picture isn't redrawn 60 times a second. */
 let drawn: { clip: Clip | null; times: number[] } = { clip: null, times: [] };
 /** Recent clip switches made by shuffle, and style changes made by Auto: for tests and debugging. */
-const switches: { beat: number; id: string }[] = [];
+const switches: { beat: number; id: string; why: 'bars' | 'section' }[] = [];
+/** New sections of the music heard (on the dancer's beats), and whether the shuffle cut there. */
+const sections: { beat: number; cut: boolean }[] = [];
 const styleChanges: { beat: number; mode: Mode }[] = [];
 const mosaicChanges: { beat: number; merged: boolean }[] = [];
 const LOG_LENGTH = 100;
@@ -374,9 +376,27 @@ function setMosaic(m: Mosaic) {
   sizeCanvas();
 }
 
-/** At each segment boundary, cut to the planned clip if it has finished decoding. */
+/**
+ * Cut to the planned clip, if it has finished decoding: at each segment boundary,
+ * and where the music moves into a new section (which starts a segment there,
+ * so the regular cuts follow the music's phrases from then on).
+ */
 function shuffleStep(beatPos: number) {
-  if (!ui.shuffle.checked || !schedule.advance(beatPos)) return;
+  const section = engine?.takeSection() ?? null;
+  if (section !== null && engine) {
+    // On the dancer's beats, which include the sync offset.
+    const beat = Math.round(section + beatPos - engine.clock.position);
+    const cut = cutsAtSection(beat, { shuffling: ui.shuffle.checked, segmentStart: schedule.segmentStart, nextReady: library.nextReady });
+    log(sections, { beat, cut });
+    if (cut) {
+      schedule.restartAt(beat);
+      return cutToNext('section');
+    }
+  }
+  if (ui.shuffle.checked && schedule.advance(beatPos)) cutToNext('bars');
+}
+
+function cutToNext(why: 'bars' | 'section') {
   const next = library.advance();
   auto.restart(); // a new segment starts its clip (or the same one, if the next isn't ready) from its first beat
   if (next) {
@@ -386,7 +406,7 @@ function shuffleStep(beatPos: number) {
       log(mosaicChanges, { beat: schedule.segmentStart, merged: isMerged(mosaic) });
     }
     show(next); // lays out the new mosaic too
-    log(switches, { beat: schedule.segmentStart, id: next.id });
+    log(switches, { beat: schedule.segmentStart, id: next.id, why });
   }
 }
 
@@ -600,6 +620,7 @@ function snapshot() {
     energy: energyWanted,
     styleChanges: styleChanges.slice(),
     switches: switches.slice(),
+    sections: sections.slice(),
     decoded: library.decoded().map((c) => c.id),
     /** Memory held by decoded frames, in MB. */
     decodedMB: Math.round(library.decodedBytes() / 1e6),

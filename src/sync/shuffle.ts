@@ -28,6 +28,11 @@ export class ShuffleSchedule {
     this.segmentStart = Math.floor(beatPos / this.beatsPerBar) * this.beatsPerBar;
   }
 
+  /** Start a fresh segment on beat `beat` (e.g. where the music moves into a new section). */
+  restartAt(beat: number): void {
+    this.segmentStart = beat;
+  }
+
   /**
    * Move on to the segment containing `beatPos`. Returns true if a segment
    * boundary was crossed, which is when the caller should switch clips.
@@ -43,6 +48,18 @@ export class ShuffleSchedule {
   localBeat(beatPos: number): number {
     return beatPos - this.segmentStart;
   }
+}
+
+/** A cut this soon (beats) after the last one would look like a stutter: a new section then just carries on. */
+export const MIN_CUT_BEATS = 4;
+
+/**
+ * Whether to cut where a new section began on `beat`: when shuffling, not too
+ * soon after the last cut, and only if the next clip is ready (otherwise the
+ * cut would only jump back to the start of the clip on screen).
+ */
+export function cutsAtSection(beat: number, s: { shuffling: boolean; segmentStart: number; nextReady: boolean }): boolean {
+  return s.shuffling && s.nextReady && beat - s.segmentStart >= MIN_CUT_BEATS;
 }
 
 /**

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Rotation, ShuffleSchedule, pickNext } from './shuffle';
+import { MIN_CUT_BEATS, Rotation, ShuffleSchedule, cutsAtSection, pickNext } from './shuffle';
 import { rng } from '../test/synth';
 
 describe('ShuffleSchedule', () => {
@@ -43,6 +43,33 @@ describe('ShuffleSchedule', () => {
     s.barsPerClip = 2;
     expect(s.advance(8)).toBe(true);
     expect(s.segmentStart).toBe(8);
+  });
+
+  it('can restart on any beat (a new section of the music), keeping its grid from there', () => {
+    const s = new ShuffleSchedule(2, 4);
+    s.restartAt(13);
+    expect(s.localBeat(14.5)).toBe(1.5);
+    expect(s.advance(20.9)).toBe(false);
+    expect(s.advance(21)).toBe(true);
+    expect(s.segmentStart).toBe(21);
+  });
+});
+
+describe('cutsAtSection', () => {
+  const now = { shuffling: true, segmentStart: 32, nextReady: true };
+
+  it('cuts at a new section when shuffling and the next clip is ready', () => {
+    expect(cutsAtSection(40, now)).toBe(true);
+  });
+
+  it(`not within ${MIN_CUT_BEATS} beats of the last cut, nor when not shuffling`, () => {
+    expect(cutsAtSection(32 + MIN_CUT_BEATS - 1, now)).toBe(false);
+    expect(cutsAtSection(32 + MIN_CUT_BEATS, now)).toBe(true);
+    expect(cutsAtSection(40, { ...now, shuffling: false })).toBe(false);
+  });
+
+  it("not before the next clip has decoded: it would only jump back to the start of this one", () => {
+    expect(cutsAtSection(40, { ...now, nextReady: false })).toBe(false);
   });
 });
 
