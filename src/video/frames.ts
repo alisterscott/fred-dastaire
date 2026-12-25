@@ -31,7 +31,7 @@ export interface ExtractOptions {
   onProgress?: (fraction: number) => void;
 }
 
-// 480 px wide keeps a 10 s clip to ~165 MB of decoded frames.
+// 480 px wide keeps a 10 s clip to ~165 MB of decoded frames (640 px: ~290 MB).
 const DEFAULTS: ExtractOptions = { fps: 24, maxWidth: 480, maxDuration: 20 };
 
 export async function extractFrames(src: string, opts: Partial<ExtractOptions> = {}): Promise<FrameSet> {
@@ -187,6 +187,17 @@ export async function extractFirstPlayable(srcs: string[], opts: Partial<Extract
     }
   }
   throw lastError;
+}
+
+/**
+ * Frame width to decode at. Every frame is held uncompressed (width × height × 4
+ * bytes), so this trades sharpness for memory: the clips' full 640 px for "Fill
+ * the screen", whose big panels show each pixel twice the size; 480 otherwise;
+ * and 360 on devices that report little memory.
+ */
+export function decodeWidth({ deviceMemory, fillTheScreen }: { deviceMemory?: number; fillTheScreen: boolean }): number {
+  if (deviceMemory !== undefined && deviceMemory <= 4) return 360;
+  return fillTheScreen ? 640 : 480;
 }
 
 /** Which frames to show for a time, and how much to blend towards the next one. */

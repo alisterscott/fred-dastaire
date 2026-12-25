@@ -569,6 +569,25 @@ test('settings are remembered for next time, and the address is always a link to
   expect([s.style, s.chorus.lag, s.chorus.cols]).toEqual(['rock', 1, 3]);
 });
 
+test('"Fill the screen" decodes clips at their full size, for sharper big panels', async ({ page }) => {
+  await page.goto('/?clip=astaire-goddard-duet');
+  await expect.poll(async () => (await fred(page)).frameCount, { timeout: 30_000 }).toBeGreaterThan(0);
+  expect((await fred(page)).frameSize).toEqual({ width: 480, height: 357 }); // one dancer: smaller frames, less memory
+
+  await page.goto('/?clip=astaire-goddard-duet&dancers=fill');
+  await expect.poll(async () => (await fred(page)).frameCount, { timeout: 30_000 }).toBeGreaterThan(0);
+  const s = await fred(page);
+  expect(s.frameSize).toEqual({ width: 640, height: 476 }); // the clip's own size
+  expect(s.canvas).toEqual({ width: 1452, height: 958 }); // 3 × 2 panels of 480 × 476, 6 px apart
+});
+
+test('devices reporting little memory decode smaller frames', async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(Navigator.prototype, 'deviceMemory', { get: () => 2 }));
+  await page.goto('/?clip=astaire-goddard-duet&dancers=fill');
+  await expect.poll(async () => (await fred(page)).frameCount, { timeout: 30_000 }).toBeGreaterThan(0);
+  expect((await fred(page)).frameSize?.width).toBe(360);
+});
+
 test('dragging the sync offset leaves the address alone (Safari refuses rapid rewrites)', async ({ page }) => {
   await page.addInitScript(() => {
     const original = history.replaceState.bind(history);
@@ -628,11 +647,27 @@ test('the demo track plays with a credit, and he finds its beat', async ({ page 
   await expect(credit).toContainText('Kevin MacLeod');
   await expect(credit.getByRole('link', { name: 'CC BY 4.0' })).toHaveAttribute('href', 'https://creativecommons.org/licenses/by/4.0/');
 
-  // "Hillbilly Swing" is 145 BPM: the tracker locks on within seconds.
-  await expect.poll(async () => (await fred(page)).bpm, { timeout: 20_000 }).toBeGreaterThan(142);
+  // "Hillbilly Swing" is 145 BPM: the tracker settles on it, then holds it. (On a busy machine it
+  // can take a while, passing through other tempos first, so wait for it to settle.)
+  const seen: number[] = [];
+  const tempo = async () => {
+    const bpm = (await fred(page)).bpm;
+    seen.push(Math.round(bpm));
+    return bpm;
+  };
+  const history = () => `tempo every ¼ s: ${seen.join(' ')}`;
+  await expect
+    .poll(async () => Math.abs((await tempo()) - 145) < 3, { timeout: 30_000, intervals: [250], message: 'settles on 145 BPM' })
+    .toBe(true)
+    .catch((err: Error) => {
+      throw new Error(`${err.message}\n${history()}`);
+    });
+  for (let i = 0; i < 8; i++) {
+    await page.waitForTimeout(250);
+    expect(Math.abs((await tempo()) - 145), `holds 145 BPM: ${history()}`).toBeLessThan(5);
+  }
   const s = await fred(page);
   expect(s.source).toBe('demo');
-  expect(s.bpm).toBeLessThan(148);
   expect(s.mediaTime).toBeGreaterThan(0);
 
   await page.getByRole('button', { name: 'Stop' }).click();

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { downloadVideo, frameBytes, framesAt, waitForEvent, type FrameSet } from './frames';
+import { decodeWidth, downloadVideo, frameBytes, framesAt, waitForEvent, type FrameSet } from './frames';
 
 describe('framesAt', () => {
   it('picks the frame whose time slot contains the time', () => {
@@ -14,6 +14,23 @@ describe('framesAt', () => {
   it('clamps to the ends', () => {
     expect(framesAt(-1, 24, 100)).toEqual({ a: 0, b: 1, mix: 0 });
     expect(framesAt(99, 24, 100)).toEqual({ a: 99, b: 99, mix: 0 });
+  });
+});
+
+describe('decodeWidth', () => {
+  it('decodes the full 640 px for "Fill the screen", whose big panels show the most detail', () => {
+    expect(decodeWidth({ deviceMemory: 8, fillTheScreen: true })).toBe(640);
+    expect(decodeWidth({ deviceMemory: 8, fillTheScreen: false })).toBe(480);
+  });
+
+  it("assumes enough memory where the browser doesn't say (Safari, Firefox)", () => {
+    expect(decodeWidth({ fillTheScreen: true })).toBe(640);
+    expect(decodeWidth({ fillTheScreen: false })).toBe(480);
+  });
+
+  it('keeps frames small on devices reporting little memory', () => {
+    expect(decodeWidth({ deviceMemory: 4, fillTheScreen: true })).toBe(360);
+    expect(decodeWidth({ deviceMemory: 2, fillTheScreen: false })).toBe(360);
   });
 });
 

@@ -1,7 +1,7 @@
 /**
  * The clip library: which clips exist, which are decoded, and which comes next.
  *
- * Decoded frames are big (~165 MB per 10 s clip), so only the clip on screen and
+ * Decoded frames are big (~165 MB per 10 s clip, ~290 MB in "Fill the screen"), so only the clip on screen and
  * the one planned next are kept in memory; everything else is freed. A clip that
  * fails to decode is dropped from the shuffle, so one bad file can't stall it: at
  * once if it was picked by hand, or after a second try if the shuffle was
