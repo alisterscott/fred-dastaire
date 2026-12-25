@@ -100,6 +100,7 @@ canvas {
 output {
   font-size: 1.3rem;
   color: var(--accent);
+  white-space: nowrap;
 }
 
 .beat {
@@ -138,7 +139,7 @@ legend {
   padding: 0 0.3rem;
 }
 
-fieldset > label:not(.button) {
+fieldset > label {
   width: 100%;
   display: flex;
   gap: 0.4rem;
@@ -156,12 +157,7 @@ fieldset select {
   flex: 0 0 auto;
 }
 
-output {
-  white-space: nowrap;
-}
-
 button,
-.button,
 select,
 input[type='number'] {
   font: inherit;
@@ -173,13 +169,11 @@ input[type='number'] {
   padding: 0.35rem 0.7rem;
 }
 
-button,
-.button {
+button {
   cursor: pointer;
 }
 
-button:hover:not(:disabled),
-.button:hover {
+button:hover:not(:disabled) {
   border-color: var(--accent);
 }
 

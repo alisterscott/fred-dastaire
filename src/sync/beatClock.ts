@@ -96,8 +96,12 @@ export class BeatClock {
     if (!est || est.confidence < this.opts.minConfidence || !isFinite(est.bpm)) return;
     this.lastGoodEstimate = now;
 
-    if (this.bpm === 0) {
+    // First estimate, or the first after the clock has come to a stop (e.g. a new
+    // song after a pause): adopt it outright rather than smoothing from the old
+    // song's tempo, which made the dancer start at the wrong speed.
+    if (this.bpm === 0 || this.drive === 0) {
       this.bpm = est.bpm;
+      this.jumpCount = 0;
       this.alignPhase(est, now, 1);
       return;
     }

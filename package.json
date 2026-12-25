@@ -6,17 +6,19 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "build": "npm run typecheck && vite build",
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "playwright test",
     "test:all": "npm run test && npm run build && npm run test:e2e",
     "fixtures": "node scripts/make-click-track.mjs && bash scripts/make-test-clip.sh",
-    "clip-tempo": "esbuild scripts/clip-tempo.ts --bundle --platform=node --format=esm --log-level=warning --outfile=node_modules/.cache/clip-tempo.mjs && node node_modules/.cache/clip-tempo.mjs"
+    "clip-tempo": "esbuild scripts/clip-tempo.ts --bundle --platform=node --format=esm --log-level=warning --outfile=node_modules/.cache/clip-tempo.mjs && node node_modules/.cache/clip-tempo.mjs",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.tools.json"
   },
   "devDependencies": {
     "@playwright/test": "^1.66.1",
+    "@types/node": "^22.20.8",
     "typescript": "^7.1.2",
     "vite": "^6.4.6",
     "vitest": "^4.1.12"

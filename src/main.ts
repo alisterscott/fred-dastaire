@@ -1,33 +1,15 @@
+/**
+ * Wires the page together: music sources → beat clock → clip library → canvas.
+ * The logic lives in the modules it imports; this file is UI glue.
+ */
+
 import { AudioEngine } from './audio/engine';
 import { openFile, openMic, openTabAudio, type AudioSource } from './audio/sources';
-import { MODES, clipTimeFor, speedRatio, type ClipTiming, type Mode } from './sync/choreo';
-import { Rotation, ShuffleSchedule } from './sync/shuffle';
-import { disposeFrames, drawFrameAt, extractFirstPlayable, frameBytes, type FrameSet } from './video/frames';
-
-interface ClipEntry {
-  id: string;
-  title: string;
-  /** One URL, or several formats to try in order (e.g. WebM then MP4). */
-  src: string | string[];
-  bpm: number;
-  firstBeat: number;
-  credit?: string;
-  /** Include in shuffle (default true). */
-  shuffle?: boolean;
-}
-
-/** A clip in the library: its settings, plus its frames once decoded. */
-interface Clip {
-  id: string;
-  title: string;
-  srcs: string[];
-  bpm: number;
-  firstBeat: number;
-  credit: string;
-  shuffle: boolean;
-  frames?: FrameSet;
-  loading?: Promise<FrameSet | undefined>;
-}
+import { ClipLibrary, clipFromEntry, timingOf, type Clip, type ClipEntry } from './clips/library';
+import { MODES, clipTimeFor, speedRatio, type Mode } from './sync/choreo';
+import { ShuffleSchedule } from './sync/shuffle';
+import { initFullscreen } from './ui/fullscreen';
+import { drawFrameAt, extractFirstPlayable } from './video/frames';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -45,9 +27,11 @@ const ui = {
   sourceLabel: $('source-label'),
   srcMic: $<HTMLButtonElement>('src-mic'),
   srcTab: $<HTMLButtonElement>('src-tab'),
+  srcFileButton: $<HTMLButtonElement>('src-file-button'),
   srcFile: $<HTMLInputElement>('src-file'),
   srcStop: $<HTMLButtonElement>('src-stop'),
   clip: $<HTMLSelectElement>('clip'),
+  clipFileButton: $<HTMLButtonElement>('clip-file-button'),
   clipFile: $<HTMLInputElement>('clip-file'),
   shuffle: $<HTMLInputElement>('shuffle'),
   shuffleBars: $<HTMLSelectElement>('shuffle-bars'),
@@ -60,88 +44,44 @@ const ui = {
   credit: $('credit'),
 };
 
+/**
+ * Frame width to decode at. Every frame is held uncompressed (width × height × 4
+ * bytes), so devices reporting little memory get smaller frames.
+ */
+const DECODE_WIDTH = ((navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 8) <= 4 ? 360 : 480;
+
 let engine: AudioEngine | null = null;
-const library = new Map<string, Clip>();
-/** The clip on screen and the one planned next: the only two kept decoded. */
-const rotation = new Rotation<Clip>();
-let current: Clip | null = null;
-/** A clip picked by hand that is still decoding: kept even though it isn't current yet. */
-let choosing: Clip | null = null;
+const library = new ClipLibrary((srcs, onProgress) => extractFirstPlayable(srcs, { onProgress, maxWidth: DECODE_WIDTH }));
 const schedule = new ShuffleSchedule(parseInt(ui.shuffleBars.value, 10));
 let mode: Mode = 'pingpong';
 let offsetSec = 0;
 let shownFrame = -1;
 let clipTime = 0;
 let customCount = 0;
+/** What was last drawn, so an unchanged frame isn't redrawn 60 times a second. */
+let drawn: { clip: Clip | null; time: number } = { clip: null, time: NaN };
 /** Clip switches made by shuffle: for tests and debugging. */
 const switches: { beat: number; id: string }[] = [];
 
-/** State exposed for automated tests and for poking at in the console. */
-const debug = {
-  get bpm() {
-    return engine?.clock.bpm ?? 0;
-  },
-  get beat() {
-    return engine?.clock.position ?? 0;
-  },
-  /** Beat position and audio-clock time read together, to measure tempo independent of test timing. */
-  get beatAt() {
-    return { beat: engine?.clock.position ?? 0, time: engine?.clock.lastTime ?? 0 };
-  },
-  get drive() {
-    return engine?.clock.drive ?? 0;
-  },
-  get confidence() {
-    return engine?.lastEstimate?.confidence ?? 0;
-  },
-  get source() {
-    return engine?.source?.kind ?? null;
-  },
-  /** Beat phase (0..1) as the dancer shows it, and the source's playback position, read together. */
-  get sync() {
-    const pos = beatPosition();
-    return { phase: pos - Math.floor(pos), mediaTime: engine?.source?.mediaTime?.() ?? null };
-  },
-  get clip() {
-    return current?.id ?? null;
-  },
-  get frameCount() {
-    return current?.frames?.frames.length ?? 0;
-  },
-  get frame() {
-    return shownFrame;
-  },
-  get clipTime() {
-    return clipTime;
-  },
-  get mode() {
-    return mode;
-  },
-  get timing() {
-    return current ? timingOf(current) : null;
-  },
-  get switches() {
-    return switches.slice();
-  },
-  get decoded() {
-    return [...library.values()].filter((c) => c.frames).map((c) => c.id);
-  },
-  /** Memory held by decoded frames, in MB. */
-  get decodedMB() {
-    let bytes = 0;
-    for (const c of library.values()) if (c.frames) bytes += frameBytes(c.frames);
-    return Math.round(bytes / 1e6);
-  },
-  get planned() {
-    return rotation.planned?.id ?? null;
-  },
-};
-(window as unknown as { fred: typeof debug }).fred = debug;
+// ---------- status line ----------
 
-const IDLE_HINT = 'Choose a music source below to start the dancing.';
+/**
+ * The message over the picture. `kind` says when it should clear: hints clear
+ * once the dancing starts; errors stay until the next action.
+ */
+type StatusKind = 'none' | 'hint' | 'error';
+let statusKind: StatusKind = 'none';
+const HINT_IDLE = 'Choose a music source below to start the dancing.';
+const HINT_LISTENING = 'Listening for the beat…';
 
-function setStatus(msg: string) {
-  ui.status.textContent = msg;
+function setStatus(text: string, kind: StatusKind = text ? 'error' : 'none') {
+  ui.status.textContent = text;
+  statusKind = kind;
+}
+
+/** Set text only when it changes: writing the DOM every frame costs style and layout work. */
+function setText(el: HTMLElement, text: string) {
+  if (el.textContent !== text) el.textContent = text;
 }
 
 /** Beat position the dancer follows, including the user's sync offset. */
@@ -158,92 +98,47 @@ async function connect(open: (ctx: AudioContext) => Promise<AudioSource>, button
   setStatus('');
   try {
     const src = await engine.use(open);
+    src.onended = () => {
+      if (engine?.source === src) disconnect('The music source stopped.');
+    };
     ui.sourceLabel.textContent = `Listening to: ${src.label}`;
     ui.srcStop.disabled = false;
     for (const b of [ui.srcMic, ui.srcTab]) b.setAttribute('aria-pressed', String(b === button));
-    setStatus('Listening for the beat…');
+    setStatus(HINT_LISTENING, 'hint');
   } catch (err) {
     const e = err as Error;
     setStatus(e.name === 'NotAllowedError' ? 'Permission was refused.' : e.message);
   }
 }
 
+function disconnect(message = '') {
+  engine?.stop();
+  ui.srcStop.disabled = true;
+  ui.sourceLabel.textContent = 'No music connected.';
+  for (const b of [ui.srcMic, ui.srcTab]) b.setAttribute('aria-pressed', 'false');
+  setStatus(message);
+}
+
 ui.srcMic.addEventListener('click', () => connect(openMic, ui.srcMic));
 ui.srcTab.addEventListener('click', () => connect(openTabAudio, ui.srcTab));
+ui.srcFileButton.addEventListener('click', () => ui.srcFile.click());
 ui.srcFile.addEventListener('change', () => {
   const file = ui.srcFile.files?.[0];
   if (file) connect((ctx) => openFile(ctx, file));
   ui.srcFile.value = '';
 });
-ui.srcStop.addEventListener('click', () => {
-  engine?.stop();
-  ui.srcStop.disabled = true;
-  ui.sourceLabel.textContent = 'No music connected.';
-  for (const b of [ui.srcMic, ui.srcTab]) b.setAttribute('aria-pressed', 'false');
-  setStatus(IDLE_HINT);
-});
+ui.srcStop.addEventListener('click', () => disconnect());
 
-// ---------- clip library ----------
+// ---------- clips ----------
 
-function timingOf(clip: Clip): ClipTiming {
-  return { duration: clip.frames?.duration ?? 1, bpm: clip.bpm, firstBeat: clip.firstBeat };
-}
+library.onError = (clip, err) => setStatus(`Couldn't load "${clip.title}": ${err.message}`);
 
-function addClip(clip: Clip) {
-  library.set(clip.id, clip);
-  ui.clip.append(new Option(clip.title, clip.id));
-  rotation.pool = shufflePool();
-}
-
-/**
- * Frame width to decode at. Every frame is held uncompressed (width × height × 4
- * bytes), so devices reporting little memory get smaller frames.
- */
-const DECODE_WIDTH = ((navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 8) <= 4 ? 360 : 480;
-
-/** Decode a clip's frames (reusing them if already decoded). */
-function decode(clip: Clip, onProgress?: (f: number) => void): Promise<FrameSet | undefined> {
-  if (clip.frames) return Promise.resolve(clip.frames);
-  clip.loading ??= extractFirstPlayable(clip.srcs, { onProgress, maxWidth: DECODE_WIDTH })
-    .then((set) => {
-      clip.frames = set;
-      return set;
-    })
-    .catch((err) => {
-      setStatus((err as Error).message);
-      return undefined;
-    })
-    .finally(() => {
-      clip.loading = undefined;
-      prune(); // it may no longer be wanted by the time it finished
-    });
-  return clip.loading;
-}
-
-/** Free the frames of every clip except the one on screen and the one planned next. */
-function prune() {
-  const keep = rotation.keep();
-  if (choosing) keep.add(choosing);
-  for (const clip of library.values()) {
-    if (clip.frames && !keep.has(clip)) {
-      disposeFrames(clip.frames);
-      clip.frames = undefined;
-    }
-  }
-}
-
-/** After any change of plan: free what's not needed and start decoding what's next. */
-function refreshPlan() {
-  prune();
-  if (rotation.planned) decode(rotation.planned);
-}
-
-/** Make `clip` the one on screen. Its frames must already be decoded. */
+/** Put a decoded clip on screen and show its settings. */
 function show(clip: Clip) {
   if (!clip.frames) return;
-  current = clip;
   canvas.width = clip.frames.width;
   canvas.height = clip.frames.height;
+  drawn = { clip: null, time: NaN }; // resizing cleared the canvas
   ui.clip.value = clip.id;
   ui.clipBpm.value = String(clip.bpm);
   ui.clipFirstBeat.value = String(clip.firstBeat);
@@ -252,46 +147,34 @@ function show(clip: Clip) {
 
 /** Pick a clip by hand: decode it (with a progress overlay) and start it from its first beat. */
 async function choose(clip: Clip) {
-  choosing = clip;
-  if (!clip.frames) {
-    ui.loading.hidden = false;
-    ui.loadingPct.textContent = '0%';
-    await decode(clip, (f) => (ui.loadingPct.textContent = `${Math.round(f * 100)}%`));
-    ui.loading.hidden = true;
+  ui.loadingPct.textContent = '0%';
+  ui.loading.hidden = !!clip.frames;
+  const ok = await library.choose(clip, (f) => (ui.loadingPct.textContent = `${Math.round(f * 100)}%`));
+  ui.loading.hidden = true;
+  if (ok) {
+    show(clip);
+    schedule.restart(beatPosition());
+  } else if (library.current) {
+    ui.clip.value = library.current.id; // keep the menu in step with what's on screen
   }
-  if (choosing !== clip) return; // another clip was picked while this one decoded
-  choosing = null;
-  if (!clip.frames) return;
-  show(clip);
-  schedule.restart(beatPosition());
-  rotation.choose(clip, ui.shuffle.checked);
-  refreshPlan();
 }
 
-function shufflePool(): Clip[] {
-  return [...library.values()].filter((c) => c.shuffle);
+function addClip(clip: Clip) {
+  library.add(clip);
+  ui.clip.append(new Option(clip.title, clip.id));
 }
 
 async function loadClipList() {
   const res = await fetch(new URL('clips/clips.json', document.baseURI));
   const entries: ClipEntry[] = await res.json();
-  for (const e of entries) {
-    addClip({
-      id: e.id,
-      title: e.title,
-      srcs: (Array.isArray(e.src) ? e.src : [e.src]).map((s) => new URL(s, document.baseURI).href),
-      bpm: e.bpm,
-      firstBeat: e.firstBeat,
-      credit: e.credit ?? '',
-      shuffle: e.shuffle ?? true,
-    });
-  }
+  for (const e of entries) addClip(clipFromEntry(e, document.baseURI));
 }
 
 ui.clip.addEventListener('change', () => {
-  const clip = library.get(ui.clip.value);
+  const clip = library.clips.get(ui.clip.value);
   if (clip) choose(clip);
 });
+ui.clipFileButton.addEventListener('click', () => ui.clipFile.click());
 ui.clipFile.addEventListener('change', () => {
   const file = ui.clipFile.files?.[0];
   if (!file) return;
@@ -311,8 +194,7 @@ ui.clipFile.addEventListener('change', () => {
 
 ui.shuffle.addEventListener('change', () => {
   if (ui.shuffle.checked) schedule.restart(beatPosition());
-  rotation.plan(ui.shuffle.checked);
-  refreshPlan();
+  library.setShuffling(ui.shuffle.checked);
 });
 ui.shuffleBars.addEventListener('change', () => {
   schedule.barsPerClip = parseInt(ui.shuffleBars.value, 10);
@@ -321,11 +203,10 @@ ui.shuffleBars.addEventListener('change', () => {
 /** At each segment boundary, cut to the planned clip if it has finished decoding. */
 function shuffleStep(beatPos: number) {
   if (!ui.shuffle.checked || !schedule.advance(beatPos)) return;
-  const next = rotation.advance((c) => !!c.frames);
+  const next = library.advance();
   if (next) {
     show(next);
     switches.push({ beat: schedule.segmentStart, id: next.id });
-    refreshPlan();
   }
 }
 
@@ -335,77 +216,19 @@ ui.mode.replaceChildren(...MODES.map((m) => new Option(m.label, m.id, m.id === m
 ui.mode.addEventListener('change', () => (mode = ui.mode.value as Mode));
 ui.clipBpm.addEventListener('input', () => {
   const v = parseFloat(ui.clipBpm.value);
-  if (current && v >= 40 && v <= 240) current.bpm = v;
+  if (library.current && v >= 40 && v <= 240) library.current.bpm = v;
 });
 ui.clipFirstBeat.addEventListener('input', () => {
   const v = parseFloat(ui.clipFirstBeat.value);
-  if (current && v >= 0 && v < timingOf(current).duration) current.firstBeat = v;
+  const clip = library.current;
+  if (clip && v >= 0 && v < timingOf(clip).duration) clip.firstBeat = v;
 });
 ui.offset.addEventListener('input', () => {
   offsetSec = parseInt(ui.offset.value, 10) / 1000;
   ui.offsetOut.textContent = `${ui.offset.value} ms`;
 });
 
-// ---------- full screen ----------
-
-let idleTimer = 0;
-/** Set while we are leaving browser full screen ourselves, so that event isn't mistaken for the user pressing Esc. */
-let exitingFullscreen = false;
-
-const isImmersive = () => document.body.classList.contains('immersive');
-
-function setImmersive(on: boolean) {
-  if (on === isImmersive()) return;
-  document.body.classList.toggle('immersive', on);
-  ui.fullscreen.setAttribute('aria-pressed', String(on));
-  if (on) {
-    // Hide browser chrome too where allowed. Without the API (e.g. iPhone), the
-    // page still fills the window.
-    if (!document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => {});
-    nudge();
-  } else {
-    leaveBrowserFullscreen();
-    document.body.classList.remove('idle');
-    clearTimeout(idleTimer);
-  }
-}
-
-function leaveBrowserFullscreen() {
-  if (!document.fullscreenElement) return;
-  exitingFullscreen = true;
-  document.exitFullscreen().catch(() => (exitingFullscreen = false));
-}
-
-/** Show the pointer, then hide it again after a couple of seconds of stillness. */
-function nudge() {
-  document.body.classList.remove('idle');
-  clearTimeout(idleTimer);
-  if (isImmersive()) {
-    idleTimer = window.setTimeout(() => document.body.classList.add('idle'), 2500);
-  }
-}
-
-ui.fullscreen.addEventListener('click', () => setImmersive(true));
-ui.stage.addEventListener('dblclick', () => setImmersive(!isImmersive()));
-// Browser full screen changes arrive asynchronously, possibly after the user has
-// already toggled again, so reconcile with the current state rather than toggling.
-document.addEventListener('fullscreenchange', () => {
-  if (document.fullscreenElement) {
-    if (!isImmersive()) leaveBrowserFullscreen(); // left immersive before full screen kicked in
-  } else if (exitingFullscreen) {
-    exitingFullscreen = false; // our own exit
-  } else {
-    setImmersive(false); // the browser's own Esc / exit gesture
-  }
-});
-document.addEventListener('mousemove', nudge);
-document.addEventListener('keydown', (e) => {
-  const typing = e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement;
-  if (e.key === 'Escape') setImmersive(false);
-  else if ((e.key === 'f' || e.key === 'F') && !typing && !e.metaKey && !e.ctrlKey) {
-    setImmersive(!isImmersive());
-  }
-});
+initFullscreen(ui.fullscreen, ui.stage);
 
 // ---------- render loop ----------
 
@@ -415,27 +238,70 @@ function frame() {
   const clock = engine?.clock;
   const bpm = clock?.bpm ?? 0;
   const beatPos = beatPosition();
+  const current = library.current;
 
   shuffleStep(beatPos);
   if (current?.frames) {
     clipTime = clipTimeFor(schedule.localBeat(beatPos), timingOf(current), mode);
-    shownFrame = drawFrameAt(g, current.frames, clipTime);
+    if (current !== drawn.clip || clipTime !== drawn.time) {
+      shownFrame = drawFrameAt(g, current.frames, clipTime);
+      drawn = { clip: current, time: clipTime };
+    }
   }
 
   const live = bpm > 0 && (clock?.drive ?? 0) > 0.5;
-  ui.bpm.textContent = live ? bpm.toFixed(1) : '--';
-  ui.speed.textContent = live && current ? `${speedRatio(bpm, timingOf(current)).toFixed(2)}×` : '--';
+  setText(ui.bpm, live ? bpm.toFixed(1) : '--');
+  setText(ui.speed, live && current ? `${speedRatio(bpm, timingOf(current)).toFixed(2)}×` : '--');
   ui.beat.classList.toggle('on', live && (clock?.phase ?? 1) < 0.15);
-  ui.level.value = engine?.level ?? 0;
-  if (live && (ui.status.textContent === 'Listening for the beat…' || ui.status.textContent === IDLE_HINT)) setStatus('');
-  if (!engine?.source && current && !ui.status.textContent) setStatus(IDLE_HINT);
+  const level = Math.round(engine?.level ?? 0);
+  if (ui.level.value !== level) ui.level.value = level;
+
+  if (live && statusKind === 'hint') setStatus('');
+  else if (!engine?.source && current && statusKind === 'none') setStatus(HINT_IDLE, 'hint');
 }
+
+// ---------- debugging and tests ----------
+
+/** The app's state as plain data: read by the browser tests, and handy in the console (`fred.snapshot()`). */
+function snapshot() {
+  const clock = engine?.clock;
+  const current = library.current;
+  const pos = beatPosition();
+  return {
+    bpm: clock?.bpm ?? 0,
+    beat: clock?.position ?? 0,
+    /** Audio-clock time `beat` refers to, to measure tempo independent of test timing. */
+    beatTime: clock?.lastTime ?? 0,
+    drive: clock?.drive ?? 0,
+    confidence: engine?.lastEstimate?.confidence ?? 0,
+    source: engine?.source?.kind ?? null,
+    /** Beat phase (0..1) as the dancer shows it, and the source's playback position, read together. */
+    phase: pos - Math.floor(pos),
+    mediaTime: engine?.source?.mediaTime?.() ?? null,
+    clip: current?.id ?? null,
+    planned: library.planned?.id ?? null,
+    frameCount: current?.frames?.frames.length ?? 0,
+    frame: shownFrame,
+    clipTime,
+    timing: current ? timingOf(current) : null,
+    mode,
+    switches: switches.slice(),
+    decoded: library.decoded().map((c) => c.id),
+    /** Memory held by decoded frames, in MB. */
+    decodedMB: Math.round(library.decodedBytes() / 1e6),
+    status: { text: ui.status.textContent ?? '', kind: statusKind },
+  };
+}
+export type FredState = ReturnType<typeof snapshot>;
+(window as unknown as { fred: { snapshot: typeof snapshot } }).fred = { snapshot };
+
+// ---------- start ----------
 
 async function start() {
   await loadClipList();
   // ?clip=<id> picks a clip (used by the tests, and handy for sharing a link).
   const wanted = new URLSearchParams(location.search).get('clip');
-  const first = library.get(wanted ?? '') ?? library.values().next().value;
+  const first = library.clips.get(wanted ?? '') ?? library.clips.values().next().value;
   if (first) {
     ui.clip.value = first.id;
     choose(first);

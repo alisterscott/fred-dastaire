@@ -1,0 +1,211 @@
+import { describe, expect, it } from 'vitest';
+import { ClipLibrary, clipFromEntry, timingOf, type Clip } from './library';
+import type { FrameSet } from '../video/frames';
+import { rng } from '../test/synth';
+
+/** A fake decoder: resolves each clip when told to, and records disposals. */
+function fakeDecoder() {
+  const pending = new Map<string, { resolve: (f: FrameSet) => void; reject: (e: Error) => void }>();
+  const closed: string[] = [];
+  const decoder = (srcs: string[]) =>
+    new Promise<FrameSet>((resolve, reject) => pending.set(srcs[0], { resolve, reject }));
+  const frames = (id: string): FrameSet => ({
+    frames: [{ close: () => closed.push(id) } as unknown as ImageBitmap],
+    fps: 24,
+    duration: 10,
+    width: 480,
+    height: 360,
+  });
+  return {
+    decoder,
+    closed,
+    pendingIds: () => [...pending.keys()],
+    async finish(id: string) {
+      pending.get(id)!.resolve(frames(id));
+      pending.delete(id);
+      await flush();
+    },
+    /** Finish decoding `id` if it is still decoding (a recently shown clip may still be in memory). */
+    async ready(id: string) {
+      if (pending.has(id)) await this.finish(id);
+    },
+    async fail(id: string) {
+      pending.get(id)!.reject(new Error(`cannot decode ${id}`));
+      pending.delete(id);
+      await flush();
+    },
+  };
+}
+
+const flush = () => new Promise((r) => setTimeout(r, 0));
+
+function clip(id: string, shuffle = true): Clip {
+  return { id, title: id, srcs: [id], bpm: 120, firstBeat: 0, credit: '', shuffle };
+}
+
+function setup(ids = ['a', 'b', 'c', 'd']) {
+  const fake = fakeDecoder();
+  const lib = new ClipLibrary(fake.decoder, rng(4));
+  const errors: string[] = [];
+  lib.onError = (c) => errors.push(c.id);
+  for (const id of ids) lib.add(clip(id));
+  return { lib, fake, errors, get: (id: string) => lib.clips.get(id)! };
+}
+
+describe('ClipLibrary', () => {
+  it('decodes a chosen clip and puts it on screen', async () => {
+    const { lib, fake, get } = setup();
+    const chosen = lib.choose(get('a'));
+    await fake.finish('a');
+    expect(await chosen).toBe(true);
+    expect(lib.current).toBe(get('a'));
+  });
+
+  it('frees the previous clip when another is chosen (not shuffling)', async () => {
+    const { lib, fake, get } = setup();
+    const first = lib.choose(get('a'));
+    await fake.finish('a');
+    await first;
+    const second = lib.choose(get('b'));
+    await fake.finish('b');
+    await second;
+    expect(lib.decoded().map((c) => c.id)).toEqual(['b']);
+    expect(fake.closed).toEqual(['a']);
+  });
+
+  it('uses only the latest pick when picks overlap, freeing the other', async () => {
+    const { lib, fake, get } = setup();
+    const first = lib.choose(get('a'));
+    const second = lib.choose(get('b'));
+    await fake.finish('a');
+    await fake.finish('b');
+    expect(await first).toBe(false);
+    expect(await second).toBe(true);
+    expect(lib.current).toBe(get('b'));
+    expect(lib.decoded().map((c) => c.id)).toEqual(['b']);
+  });
+
+  it('decodes the next clip in the background while shuffling, keeping at most two', async () => {
+    const { lib, fake, get } = setup();
+    const chosen = lib.choose(get('a'));
+    await fake.finish('a');
+    await chosen;
+    lib.setShuffling(true);
+    for (let i = 0; i < 30; i++) {
+      const planned = lib.planned!;
+      // Only the planned clip is ever being decoded (unless it's still in memory).
+      expect(fake.pendingIds().filter((id) => id !== planned.id)).toEqual([]);
+      await fake.ready(planned.id);
+      expect(lib.advance()).toBe(planned);
+      expect(lib.decoded().length).toBeLessThanOrEqual(2);
+    }
+  });
+
+  it('keeps dancing the current clip if the next is not ready yet', async () => {
+    const { lib, fake, get } = setup();
+    const chosen = lib.choose(get('a'));
+    await fake.finish('a');
+    await chosen;
+    lib.setShuffling(true);
+    expect(lib.advance()).toBeNull();
+    expect(lib.current).toBe(get('a'));
+  });
+
+  it('skips a clip that fails to decode instead of stalling the shuffle', async () => {
+    // Regression: a planned clip that never decoded stopped shuffle for good.
+    const { lib, fake, errors, get } = setup();
+    const chosen = lib.choose(get('a'));
+    await fake.finish('a');
+    await chosen;
+    lib.setShuffling(true);
+    const bad = lib.planned!;
+    await fake.fail(bad.id);
+    expect(errors).toEqual([bad.id]);
+    expect(lib.planned).not.toBe(bad);
+    expect(lib.planned).not.toBeNull();
+    await fake.ready(lib.planned!.id);
+    expect(lib.advance()).not.toBeNull();
+    // And it is never planned again.
+    for (let i = 0; i < 20; i++) {
+      expect(lib.planned).not.toBe(bad);
+      await fake.ready(lib.planned!.id);
+      expect(lib.advance()).not.toBeNull();
+    }
+  });
+
+  it('reports a chosen clip that fails, keeping the current one', async () => {
+    const { lib, fake, errors, get } = setup();
+    const first = lib.choose(get('a'));
+    await fake.finish('a');
+    await first;
+    const second = lib.choose(get('b'));
+    await fake.fail('b');
+    expect(await second).toBe(false);
+    expect(lib.current).toBe(get('a'));
+    expect(errors).toEqual(['b']);
+  });
+
+  it('lets a failed clip back into the shuffle if a retry works', async () => {
+    const { lib, fake, get } = setup(['a', 'b']);
+    const first = lib.choose(get('b'));
+    await fake.fail('b');
+    await first;
+    expect(get('b').failed).toBe(true);
+    const retry = lib.choose(get('b'));
+    await fake.finish('b');
+    expect(await retry).toBe(true);
+    expect(get('b').failed).toBe(false);
+  });
+
+  it('leaves clips marked shuffle: false out of the shuffle', async () => {
+    const { lib, fake, get } = setup(['a', 'b']);
+    lib.add(clip('metronome', false));
+    const chosen = lib.choose(get('metronome'));
+    await fake.finish('metronome');
+    await chosen;
+    lib.setShuffling(true);
+    for (let i = 0; i < 10; i++) {
+      expect(lib.planned!.id).not.toBe('metronome');
+      await fake.ready(lib.planned!.id);
+      expect(lib.advance()).not.toBeNull();
+    }
+  });
+
+  it('frees the planned clip when shuffle is turned off', async () => {
+    const { lib, fake, get } = setup();
+    const chosen = lib.choose(get('a'));
+    await fake.finish('a');
+    await chosen;
+    lib.setShuffling(true);
+    await fake.finish(lib.planned!.id);
+    expect(lib.decoded().length).toBe(2);
+    lib.setShuffling(false);
+    expect(lib.decoded().map((c) => c.id)).toEqual(['a']);
+  });
+
+  it('counts decoded memory', async () => {
+    const { lib, fake, get } = setup();
+    const chosen = lib.choose(get('a'));
+    await fake.finish('a');
+    await chosen;
+    expect(lib.decodedBytes()).toBe(480 * 360 * 4);
+  });
+});
+
+describe('clipFromEntry', () => {
+  it('resolves sources against the page and applies defaults', () => {
+    const c = clipFromEntry({ id: 'x', title: 'X', src: 'clips/x.webm', bpm: 100, firstBeat: 0.2 }, 'https://example.org/app/');
+    expect(c.srcs).toEqual(['https://example.org/app/clips/x.webm']);
+    expect(c.shuffle).toBe(true);
+    expect(c.credit).toBe('');
+  });
+});
+
+describe('timingOf', () => {
+  it('uses the decoded duration', () => {
+    const c = clip('a');
+    expect(timingOf(c).duration).toBe(1);
+    c.frames = { frames: [], fps: 24, duration: 8, width: 1, height: 1 };
+    expect(timingOf(c)).toEqual({ duration: 8, bpm: 120, firstBeat: 0 });
+  });
+});
