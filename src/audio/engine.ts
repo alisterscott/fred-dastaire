@@ -10,7 +10,7 @@
 
 import { OnsetDetector } from './onset';
 import type { AudioSource } from './sources';
-import { LEVEL_BINS, bandLevel, type SoundFrame } from './analysis';
+import { FFT_SIZE, FrameQueue, LEVEL_BINS, bandLevel, type SoundFrame } from './analysis';
 import workletUrl from './soundWorklet?worker&url';
 import { TempoTracker, type TempoEstimate } from '../sync/tempo';
 import { BeatClock } from '../sync/beatClock';
@@ -44,14 +44,14 @@ export class AudioEngine {
   private worklet: AudioWorkletNode | null = null;
   private workletReady: Promise<void>;
   /** Analyses from the audio thread, waiting for the next animation frame. */
-  private arrived: SoundFrame[] = [];
+  private arrived = new FrameQueue();
   private lastFrameTime: number | null = null;
   private lastEstimateAt = -Infinity;
 
   constructor() {
     this.ctx = new AudioContext({ latencyHint: 'interactive' });
     this.analyser = this.ctx.createAnalyser();
-    this.analyser.fftSize = 2048;
+    this.analyser.fftSize = FFT_SIZE;
     // No smoothing: we want sharp attacks.
     this.analyser.smoothingTimeConstant = 0;
     this.spectrum = new Uint8Array(this.analyser.frequencyBinCount);
@@ -64,7 +64,14 @@ export class AudioEngine {
       await this.ctx.audioWorklet.addModule(workletUrl);
       const node = new AudioWorkletNode(this.ctx, 'sound-analysis', { numberOfInputs: 1, numberOfOutputs: 1 });
       node.port.onmessage = (e: MessageEvent<SoundFrame[]>) => {
-        if (this.source) this.arrived.push(...e.data);
+        if (this.source) this.arrived.add(e.data);
+      };
+      // If it ever fails, carry on the old way rather than stop finding beats.
+      node.onprocessorerror = (err) => {
+        console.warn('The audio-thread analysis stopped; analysing on the page instead:', err);
+        this.worklet = null;
+        this.analysis = 'page';
+        this.source?.node.connect(this.analyser);
       };
       // Connected (silently) to the speakers, so the browser keeps it running.
       const mute = this.ctx.createGain();
@@ -95,7 +102,7 @@ export class AudioEngine {
     this.source = null;
     this.onsets.reset();
     this.worklet?.port.postMessage('reset');
-    this.arrived = [];
+    this.arrived.take();
     this.lastFrameTime = null;
     this.tempo.reset();
     this.lastEstimate = null;
@@ -105,15 +112,14 @@ export class AudioEngine {
 
   /** Audio-clock time, shifted back by half the FFT window (when the analysed sound happened). */
   get now(): number {
-    return this.ctx.currentTime - this.analyser.fftSize / this.ctx.sampleRate / 2;
+    return this.ctx.currentTime - FFT_SIZE / this.ctx.sampleRate / 2;
   }
 
   tick(): void {
     const now = this.now;
     if (this.source) {
       if (this.worklet) {
-        for (const frame of this.arrived) this.take(frame);
-        this.arrived = [];
+        for (const frame of this.arrived.take()) this.take(frame);
       } else {
         this.analyser.getByteFrequencyData(this.spectrum);
         this.analyser.getFloatTimeDomainData(this.waveform);

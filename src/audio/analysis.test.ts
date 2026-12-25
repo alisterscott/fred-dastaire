@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FFT_SIZE, HOP, SoundAnalyser } from './analysis';
+import { FFT_SIZE, FrameQueue, HOP, SoundAnalyser, type SoundFrame } from './analysis';
 import { ByteSpectrum } from './spectrum';
 
 const RATE = 48_000;
@@ -25,6 +25,27 @@ describe('ByteSpectrum (as AnalyserNode.getByteFrequencyData)', () => {
     expect(level(0.001)).toBe(expected(0.001)); // -73.6 dB → 96
     expect(level(1)).toBe(255); // above -30 dB: clamped
     expect([...spectrum.compute(new Float32Array(FFT_SIZE), 8)]).toEqual(Array(8).fill(0)); // silence
+  });
+});
+
+describe('FrameQueue', () => {
+  const frame = (time: number): SoundFrame => ({ time, onset: 0, level: 0, power: 0 });
+
+  it('hands over what arrived, oldest first, then is empty', () => {
+    const q = new FrameQueue();
+    q.add([frame(1), frame(2)]);
+    q.add([frame(3)]);
+    expect(q.take().map((f) => f.time)).toEqual([1, 2, 3]);
+    expect(q.take()).toEqual([]);
+  });
+
+  it('keeps only the last 10 s while the page is hidden (no animation frames to take them)', () => {
+    const q = new FrameQueue();
+    // An hour in the background at ~62 analyses a second.
+    for (let t = 0; t < 3600; t += 0.048) q.add([frame(t), frame(t + 0.016), frame(t + 0.032)]);
+    expect(q.length).toBeLessThan(700);
+    const kept = q.take();
+    expect(kept[kept.length - 1].time - kept[0].time).toBeLessThanOrEqual(10);
   });
 });
 

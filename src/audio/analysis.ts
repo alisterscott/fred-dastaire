@@ -27,6 +27,36 @@ export interface SoundFrame {
   power: number;
 }
 
+/**
+ * Analyses waiting for the page. The page takes them each animation frame, but
+ * a hidden page gets no animation frames while the audio thread carries on, so
+ * only the most recent are kept: the tempo tracker only looks back 8 s anyway.
+ */
+export class FrameQueue {
+  private frames: SoundFrame[] = [];
+
+  constructor(private readonly keepSec = 10) {}
+
+  add(frames: SoundFrame[]): void {
+    this.frames.push(...frames);
+    const latest = this.frames[this.frames.length - 1]?.time ?? 0;
+    let old = 0;
+    while (old < this.frames.length && this.frames[old].time < latest - this.keepSec) old++;
+    if (old) this.frames.splice(0, old);
+  }
+
+  /** Everything waiting, oldest first; the queue is then empty. */
+  take(): SoundFrame[] {
+    const frames = this.frames;
+    this.frames = [];
+    return frames;
+  }
+
+  get length(): number {
+    return this.frames.length;
+  }
+}
+
 /** Average of the first `bins` spectrum bins (0..255): the input level right now. */
 export function bandLevel(spectrum: ArrayLike<number>, bins: number): number {
   const n = Math.min(bins, spectrum.length);

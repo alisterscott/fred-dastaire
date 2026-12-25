@@ -713,6 +713,17 @@ test('the tempo holds steady while the page is busy (beats are found on the audi
   }
 });
 
+test("where the audio-thread analysis can't load, the page analyses the sound instead", async ({ page }) => {
+  await page.addInitScript(() => {
+    AudioWorklet.prototype.addModule = () => Promise.reject(new Error('not here'));
+  });
+  await openWithMetronome(page);
+  await page.getByRole('button', { name: 'Microphone' }).click();
+  await expect.poll(async () => (await fred(page)).source).toBe('mic');
+  expect((await fred(page)).analysis).toBe('page');
+  await expect.poll(async () => Math.abs((await fred(page)).bpm - 120), { timeout: 20_000 }).toBeLessThan(1.5);
+});
+
 test('the demo track plays with a credit, and he finds its beat', async ({ page }) => {
   test.setTimeout(60_000);
   await page.goto('/?clip=metronome');
