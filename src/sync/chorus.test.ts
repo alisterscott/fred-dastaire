@@ -24,6 +24,16 @@ describe('chorusLayout', () => {
     expect(chorusLayout(480, 357, { cols: 1, rows: 1 })).toEqual({ width: 480, height: 357, sx: 0, sw: 480, tiles: [{ dx: 0, dy: 0, dw: 480, dh: 357 }] });
   });
 
+  it('fills a screen narrower than the film with an upright slice of the frame, one dancer only', () => {
+    const upright = chorusLayout(640, 476, { cols: 1, rows: 1 }, undefined, 390 / 844);
+    expect(upright).toMatchObject({ width: 220, height: 476, sw: 220, sx: 210 }); // starts centred; it follows him once found
+    expect(upright.tiles).toEqual([{ dx: 0, dy: 0, dw: 220, dh: 476 }]);
+    // A wider screen keeps the whole frame (filling it would cut off his feet).
+    expect(chorusLayout(640, 476, { cols: 1, rows: 1 }, undefined, 16 / 9)).toMatchObject({ width: 640, sw: 640, sx: 0 });
+    // Chorus lines keep their panels.
+    expect(chorusLayout(640, 476, { cols: 3, rows: 1 }, undefined, 390 / 844).sw).toBe(480);
+  });
+
   it('enlarges a merged 2 × 2 panel over its four cells and the gaps between them', () => {
     // a b b
     // c b b

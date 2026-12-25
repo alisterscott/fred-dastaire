@@ -551,6 +551,55 @@ test('"Fill the screen" fits the grid to the screen in full screen, following ro
   await expect.poll(async () => (await fred(page)).chorus).toMatchObject({ cols: 3, rows: 2 });
 });
 
+test('in full screen on a phone held upright, one dancer fills the screen with a slice that follows him', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => {
+    // @ts-expect-error: removing it, like an iPhone, which has no Fullscreen API
+    delete Element.prototype.requestFullscreen;
+  });
+  await page.goto('/?clip=rw-hat-stand');
+  await expect.poll(async () => (await fred(page)).following, { timeout: 30_000 }).toBe(true);
+  const frame = (await fred(page)).frameSize!;
+  expect((await fred(page)).canvas.width).toBe(frame.width); // on the page: the whole frame
+
+  await page.getByRole('button', { name: 'Full screen' }).click();
+  await expect.poll(async () => (await fred(page)).canvas.width).toBeLessThan(frame.width);
+  let s = await fred(page);
+  expect(s.canvas.width / s.canvas.height).toBeCloseTo(390 / 844, 2); // the screen's shape: no bars
+  // The slice follows the dancer (he's left of centre here), inside the frame.
+  expect(s.cropStarts[0]).toBeGreaterThanOrEqual(0);
+  expect(s.cropStarts[0]).toBeLessThanOrEqual(frame.width - s.canvas.width);
+  expect(s.cropStarts[0]).not.toBe(Math.round((frame.width - s.canvas.width) / 2));
+
+  await page.setViewportSize({ width: 844, height: 390 }); // on its side: wider than the film, so the whole frame
+  await expect.poll(async () => (await fred(page)).canvas.width).toBe(frame.width);
+  s = await fred(page);
+  expect(s.cropStarts).toEqual([0]);
+});
+
+test('chorus panels follow each dancer as he moves', async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.goto('/?clip=astaire-goddard-duet&dancers=3-canon');
+  await expect.poll(async () => (await fred(page)).following, { timeout: 30_000 }).toBe(true);
+  await page.getByRole('button', { name: 'Microphone' }).click();
+  const starts = new Set<number>();
+  await expect
+    .poll(
+      async () => {
+        const s = await fred(page);
+        const sw = Math.round(s.frameSize!.width * 0.75);
+        for (const x of s.cropStarts) {
+          expect(x).toBeGreaterThanOrEqual(0);
+          expect(x).toBeLessThanOrEqual(s.frameSize!.width - sw);
+          starts.add(Math.round(x));
+        }
+        return starts.size;
+      },
+      { timeout: 20_000, intervals: [250] },
+    )
+    .toBeGreaterThan(5); // the crops move with him
+});
+
 test('settings are remembered for next time, and the address is always a link to them', async ({ page }) => {
   await page.goto('/?clip=metronome');
   await expect.poll(async () => (await fred(page)).clip).toBe('metronome');
