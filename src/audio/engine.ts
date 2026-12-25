@@ -49,8 +49,11 @@ export class AudioEngine {
   }
 
   async use(open: (ctx: AudioContext) => Promise<AudioSource>): Promise<AudioSource> {
-    await this.ctx.resume();
+    // Start both while still handling the tap that asked for them: phones only let audio
+    // start (and browsers only show permission prompts) in direct response to one.
+    const resumed = this.ctx.resume();
     const src = await open(this.ctx);
+    await resumed;
     this.stop();
     src.node.connect(this.analyser);
     this.source = src;

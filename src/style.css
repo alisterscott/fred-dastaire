@@ -214,7 +214,8 @@ footer {
   text-align: center;
 }
 
-footer a {
+footer a,
+.hint a {
   color: var(--accent);
 }
 

@@ -55,7 +55,7 @@ test('without music the dancer stands still', async ({ page }) => {
   await page.waitForTimeout(1000);
   expect((await fred(page)).clipTime).toBe(before.clipTime);
   await expect(page.locator('#bpm')).toHaveText('--');
-  await expect(page.locator('#status')).toHaveText(/Choose a music source/);
+  await expect(page.locator('#status')).toHaveText(/Demo track, or choose a music source/);
 });
 
 test('an idle page does no redrawing: no canvas draws or readout updates', async ({ page }) => {
@@ -549,6 +549,31 @@ test('"Fill the screen" fits the grid to the screen in full screen, following ro
   expect(canvas.width / canvas.height).toBeCloseTo(2, 0); // about the screen's shape
   await page.keyboard.press('Escape');
   await expect.poll(async () => (await fred(page)).chorus).toMatchObject({ cols: 3, rows: 2 });
+});
+
+test('the demo track plays with a credit, and he finds its beat', async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.goto('/?clip=metronome');
+  const credit = page.locator('#source-credit');
+  await expect(credit).toBeHidden();
+  await page.getByRole('button', { name: 'Demo track' }).click();
+  await expect(page.getByRole('button', { name: 'Demo track' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#source-label')).toHaveText(/Hillbilly Swing/);
+  // The licence (CC BY 4.0) asks for an easy-to-find credit, with links.
+  await expect(credit).toBeVisible();
+  await expect(credit).toContainText('Kevin MacLeod');
+  await expect(credit.getByRole('link', { name: 'CC BY 4.0' })).toHaveAttribute('href', 'https://creativecommons.org/licenses/by/4.0/');
+
+  // "Hillbilly Swing" is 145 BPM: the tracker locks on within seconds.
+  await expect.poll(async () => (await fred(page)).bpm, { timeout: 20_000 }).toBeGreaterThan(142);
+  const s = await fred(page);
+  expect(s.source).toBe('demo');
+  expect(s.bpm).toBeLessThan(148);
+  expect(s.mediaTime).toBeGreaterThan(0);
+
+  await page.getByRole('button', { name: 'Stop' }).click();
+  await expect(credit).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Demo track' })).toHaveAttribute('aria-pressed', 'false');
 });
 
 test('"Fill the screen" merges panels into bigger ones at shuffle cuts, alternating with individual panels', async ({ page }) => {
