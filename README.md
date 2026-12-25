@@ -32,15 +32,17 @@ Your choices (clip, style, dancers, shuffle and the sync offset) are remembered 
 ## How it works
 
 ```
-audio source ─► AnalyserNode ─► OnsetDetector ─► TempoTracker ─► BeatClock ─► choreography ─► frame on canvas
-  (mic/tab/file)   (spectrum)    (spectral flux)   (BPM + phase)   (smooth beat   (beat → clip     (pre-decoded,
-                                                                   position)      time)            cross-faded)
+audio source ─► AudioWorklet ─► OnsetDetector ─► TempoTracker ─► BeatClock ─► choreography ─► frame on canvas
+  (demo/mic/     (spectrum on     (spectral flux)   (BPM + phase)   (smooth beat   (beat → clip     (pre-decoded,
+   tab/file)      audio thread)                                      position)      time)            cross-faded)
 ```
 
 | File | Role |
 | --- | --- |
 | [src/audio/sources.ts](src/audio/sources.ts) | Demo-track, mic, tab-audio and file inputs |
+| [src/audio/soundWorklet.ts](src/audio/soundWorklet.ts), [analysis.ts](src/audio/analysis.ts), [spectrum.ts](src/audio/spectrum.ts) | Analyse every sample on the browser's audio thread, which keeps going when the page is busy: a spectrum every ~16 ms (computed as an AnalyserNode does), its onset strength, level and power, each with its audio-clock time. The page picks them up each animation frame, so a stalling phone can't make it miss beats. (Where the worklet can't load, the page reads an AnalyserNode instead.) |
 | [src/audio/onset.ts](src/audio/onset.ts) | Turns each spectrum frame into an onset strength, weighted towards the kick drum |
+| [src/audio/engine.ts](src/audio/engine.ts) | Connects the source to the analysis, and feeds its results to the tempo tracker, beat clock and Auto style |
 | [src/sync/tempo.ts](src/sync/tempo.ts) | Finds BPM (autocorrelation) and where the beats fall (comb filter) |
 | [src/sync/beatClock.ts](src/sync/beatClock.ts) | Smooth beat counter that never jumps backwards and eases to a stop in silence |
 | [src/sync/choreo.ts](src/sync/choreo.ts) | Maps beat position to clip time: Loop, Ping-pong, Rock |

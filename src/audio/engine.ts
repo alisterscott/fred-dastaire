@@ -1,19 +1,23 @@
 /**
- * Glues Web Audio to the pure tempo logic: each animation frame it reads a
- * spectrum, turns it into an onset strength, feeds the tempo tracker, and
- * advances the beat clock.
+ * Glues Web Audio to the pure tempo logic. The sound is analysed on the audio
+ * thread (soundWorklet.ts), which hears every sample however busy the page is;
+ * each animation frame, the results that arrived meanwhile feed the tempo
+ * tracker and the Auto style, and the beat clock moves on.
+ *
+ * Where the worklet can't load, an AnalyserNode is read once per animation
+ * frame instead (as before): that misses beats when the page stalls.
  */
 
 import { OnsetDetector } from './onset';
 import type { AudioSource } from './sources';
+import { LEVEL_BINS, bandLevel, type SoundFrame } from './analysis';
+import workletUrl from './soundWorklet?worker&url';
 import { TempoTracker, type TempoEstimate } from '../sync/tempo';
 import { BeatClock } from '../sync/beatClock';
 import { EnergyTracker, meanSquare } from '../sync/autoStyle';
 
 /** Held spectrum level (0..255) below which input counts as silence. */
 const SILENCE_LEVEL = 4;
-/** Bins used for the level (bass to ~6 kHz at 48 kHz; higher bins are mostly empty). */
-const LEVEL_BINS = 256;
 /** Per-second decay of the held level, so gaps between beats aren't mistaken for silence. */
 const LEVEL_DECAY = 0.4;
 /** How often (s) to re-run tempo estimation. */
@@ -32,11 +36,17 @@ export class AudioEngine {
   lastEstimate: TempoEstimate | null = null;
   /** Input level (0..255, peak-held), for the UI meter and the silence check. */
   level = 0;
+  /** Where the sound is analysed: on the audio thread, or (if the worklet couldn't load) by the page. */
+  analysis: 'audio thread' | 'page' = 'page';
 
   private spectrum: Uint8Array<ArrayBuffer>;
   private waveform: Float32Array<ArrayBuffer>;
+  private worklet: AudioWorkletNode | null = null;
+  private workletReady: Promise<void>;
+  /** Analyses from the audio thread, waiting for the next animation frame. */
+  private arrived: SoundFrame[] = [];
+  private lastFrameTime: number | null = null;
   private lastEstimateAt = -Infinity;
-  private lastTick: number | null = null;
 
   constructor() {
     this.ctx = new AudioContext({ latencyHint: 'interactive' });
@@ -46,6 +56,25 @@ export class AudioEngine {
     this.analyser.smoothingTimeConstant = 0;
     this.spectrum = new Uint8Array(this.analyser.frequencyBinCount);
     this.waveform = new Float32Array(this.analyser.fftSize);
+    this.workletReady = this.loadWorklet();
+  }
+
+  private async loadWorklet(): Promise<void> {
+    try {
+      await this.ctx.audioWorklet.addModule(workletUrl);
+      const node = new AudioWorkletNode(this.ctx, 'sound-analysis', { numberOfInputs: 1, numberOfOutputs: 1 });
+      node.port.onmessage = (e: MessageEvent<SoundFrame[]>) => {
+        if (this.source) this.arrived.push(...e.data);
+      };
+      // Connected (silently) to the speakers, so the browser keeps it running.
+      const mute = this.ctx.createGain();
+      mute.gain.value = 0;
+      node.connect(mute).connect(this.ctx.destination);
+      this.worklet = node;
+      this.analysis = 'audio thread';
+    } catch (err) {
+      console.warn('Analysing the sound on the page instead of the audio thread:', err);
+    }
   }
 
   async use(open: (ctx: AudioContext) => Promise<AudioSource>): Promise<AudioSource> {
@@ -54,8 +83,9 @@ export class AudioEngine {
     const resumed = this.ctx.resume();
     const src = await open(this.ctx);
     await resumed;
+    await this.workletReady;
     this.stop();
-    src.node.connect(this.analyser);
+    src.node.connect(this.worklet ?? this.analyser);
     this.source = src;
     return src;
   }
@@ -64,6 +94,9 @@ export class AudioEngine {
     this.source?.stop();
     this.source = null;
     this.onsets.reset();
+    this.worklet?.port.postMessage('reset');
+    this.arrived = [];
+    this.lastFrameTime = null;
     this.tempo.reset();
     this.lastEstimate = null;
     this.level = 0;
@@ -77,18 +110,15 @@ export class AudioEngine {
 
   tick(): void {
     const now = this.now;
-    const dt = this.lastTick === null ? 0 : Math.max(0, now - this.lastTick);
-    this.lastTick = now;
     if (this.source) {
-      this.analyser.getByteFrequencyData(this.spectrum);
-      const level = bandLevel(this.spectrum, LEVEL_BINS);
-      this.level = heldLevel(this.level, level, dt, LEVEL_DECAY);
-      if (this.level >= SILENCE_LEVEL) {
-        // Silence isn't a quiet passage: only music counts towards loudness.
+      if (this.worklet) {
+        for (const frame of this.arrived) this.take(frame);
+        this.arrived = [];
+      } else {
+        this.analyser.getByteFrequencyData(this.spectrum);
         this.analyser.getFloatTimeDomainData(this.waveform);
-        this.energy.push(meanSquare(this.waveform), dt);
+        this.take({ time: now, onset: this.onsets.push(this.spectrum), level: bandLevel(this.spectrum, LEVEL_BINS), power: meanSquare(this.waveform) });
       }
-      this.tempo.addSample(now, this.onsets.push(this.spectrum));
 
       if (now - this.lastEstimateAt >= ESTIMATE_INTERVAL) {
         this.lastEstimateAt = now;
@@ -100,14 +130,16 @@ export class AudioEngine {
     }
     this.clock.advance(now);
   }
-}
 
-/** Average of the first `bins` spectrum bins (0..255): the input level right now. */
-export function bandLevel(spectrum: ArrayLike<number>, bins: number): number {
-  const n = Math.min(bins, spectrum.length);
-  let sum = 0;
-  for (let i = 0; i < n; i++) sum += spectrum[i];
-  return n > 0 ? sum / n : 0;
+  /** One analysis of the sound: the level, the power (for Auto) and the onset strength (for the tempo). */
+  private take(frame: SoundFrame): void {
+    const dt = this.lastFrameTime === null ? 0 : Math.max(0, frame.time - this.lastFrameTime);
+    this.lastFrameTime = frame.time;
+    this.level = heldLevel(this.level, frame.level, dt, LEVEL_DECAY);
+    // Silence isn't a quiet passage: only music counts towards loudness.
+    if (this.level >= SILENCE_LEVEL) this.energy.push(frame.power, dt);
+    this.tempo.addSample(frame.time, frame.onset);
+  }
 }
 
 /** Peak-hold level meter: jumps up instantly, decays slowly. */

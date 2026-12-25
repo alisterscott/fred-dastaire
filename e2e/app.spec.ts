@@ -683,6 +683,36 @@ test('"Share link" copies a link to the set-up', async ({ page, context }) => {
   await expect(share).toBeVisible({ timeout: 5_000 }); // its label comes back
 });
 
+test('the tempo holds steady while the page is busy (beats are found on the audio thread)', async ({ page }) => {
+  test.setTimeout(60_000);
+  await openWithMetronome(page);
+  // A struggling phone: the page stalls for 60 ms out of every 80, far longer than one look at the sound.
+  await page.evaluate(() => {
+    setInterval(() => {
+      const until = performance.now() + 60;
+      while (performance.now() < until);
+    }, 80);
+  });
+  await page.getByRole('button', { name: 'Microphone' }).click();
+  await expect.poll(async () => (await fred(page)).analysis).toBe('audio thread');
+  const seen: number[] = [];
+  const tempo = async () => {
+    const bpm = (await fred(page)).bpm;
+    seen.push(+bpm.toFixed(1));
+    return bpm;
+  };
+  await expect
+    .poll(async () => Math.abs((await tempo()) - 120) < 1.5, { timeout: 30_000, intervals: [500], message: 'settles on 120 BPM' })
+    .toBe(true)
+    .catch((err: Error) => {
+      throw new Error(`${err.message}\ntempo every ½ s: ${seen.join(' ')}`);
+    });
+  for (let i = 0; i < 10; i++) {
+    await page.waitForTimeout(500);
+    expect(Math.abs((await tempo()) - 120), `holds 120 BPM: ${seen.join(' ')}`).toBeLessThan(1.5);
+  }
+});
+
 test('the demo track plays with a credit, and he finds its beat', async ({ page }) => {
   test.setTimeout(60_000);
   await page.goto('/?clip=metronome');
