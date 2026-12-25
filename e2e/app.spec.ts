@@ -1,12 +1,26 @@
 import { expect, test, type Page } from '@playwright/test';
 import { fileURLToPath } from 'node:url';
-import type { FredState } from '../src/main';
+import type { FredDebug, FredState } from '../src/main';
 
 // ---------- helpers ----------
 
 /** The app's state, from the snapshot hook in src/main.ts. */
 const fred = (page: Page): Promise<FredState> =>
   page.evaluate(() => (window as unknown as { fred: { snapshot(): FredState } }).fred.snapshot());
+
+/** Greyscale thumbnails of frames of the clip on screen. */
+const thumbnails = (page: Page, indexes: number[]): Promise<number[][]> =>
+  page.evaluate((i) => (window as unknown as { fred: FredDebug }).fred.thumbnails(i), indexes);
+
+/** Average difference between two thumbnails, 0 to 255. */
+const difference = (a: number[], b: number[]) => a.reduce((sum, v, i) => sum + Math.abs(v - b[i]), 0) / a.length;
+
+/** Whether this browser can decode our H.264 clips with WebCodecs. */
+const hasWebCodecs = (page: Page) =>
+  page.evaluate(async () =>
+    typeof VideoDecoder !== 'undefined' &&
+    !!(await VideoDecoder.isConfigSupported({ codec: 'avc1.64001e', codedWidth: 640, codedHeight: 476 })).supported,
+  );
 
 const fixture = (name: string) => fileURLToPath(new URL(`./fixtures/${name}`, import.meta.url));
 
@@ -71,6 +85,41 @@ test('an idle page does no redrawing: no canvas draws or readout updates', async
     return { draws: w.draws - before, mutations };
   });
   expect(counts).toEqual({ draws: 0, mutations: 0 });
+});
+
+test('decodes with WebCodecs where the browser can: no <video> element needed (iPhone restrictions)', async ({ page }) => {
+  await openWithMetronome(page);
+  test.skip(!(await hasWebCodecs(page)), "this browser's WebCodecs can't decode H.264");
+  expect((await fred(page)).decodedVia).toBe('webcodecs');
+});
+
+test('WebCodecs and <video> decoding give the same frames, in the same order', async ({ page }) => {
+  test.setTimeout(60_000);
+  const frames = [0, 1, 2, 3, 7, 13, 50, 121, 200, 239];
+  await page.goto('/?clip=duet');
+  test.skip(!(await hasWebCodecs(page)), "this browser's WebCodecs can't decode H.264");
+  await expect.poll(async () => (await fred(page)).frameCount, { timeout: 30_000 }).toBe(240);
+  expect((await fred(page)).decodedVia).toBe('webcodecs');
+  const viaWebCodecs = await thumbnails(page, frames);
+
+  await page.addInitScript(() => delete (window as { VideoDecoder?: unknown }).VideoDecoder);
+  await page.reload();
+  await expect.poll(async () => (await fred(page)).frameCount, { timeout: 30_000 }).toBe(240);
+  expect((await fred(page)).decodedVia).toBe('video');
+  const viaVideo = await thumbnails(page, frames);
+
+  for (let i = 0; i < frames.length; i++) {
+    // Same frame: nearly identical (scaling may differ a little).
+    expect(difference(viaWebCodecs[i], viaVideo[i]), `frame ${frames[i]}`).toBeLessThan(4);
+  }
+  // And frames a few apart really do differ, so the comparison means something.
+  expect(difference(viaWebCodecs[4], viaVideo[6])).toBeGreaterThan(8);
+});
+
+test('falls back to decoding with a <video> element where there is no WebCodecs', async ({ page }) => {
+  await page.addInitScript(() => delete (window as { VideoDecoder?: unknown }).VideoDecoder);
+  await openWithMetronome(page);
+  expect((await fred(page)).decodedVia).toBe('video');
 });
 
 test('falls back to the next format when a clip will not open', async ({ page }) => {
@@ -355,10 +404,22 @@ test('the F shortcut does not fire while typing in a field', async ({ page }) =>
   await expect(page.locator('body')).not.toHaveClass(/immersive/);
 });
 
-test("on a phone, where tab audio can't be shared, the button is disabled and says why", async ({ page }) => {
+test("in a browser that can't share tab audio, the button is disabled and says why", async ({ page }) => {
   await page.addInitScript(() => {
-    // @ts-expect-error: removing it, as phone browsers don't have it
+    // @ts-expect-error: removing it, as some browsers don't have it
     delete MediaDevices.prototype.getDisplayMedia;
+  });
+  await page.goto('/?clip=metronome');
+  await expect(page.getByRole('button', { name: 'Tab / system audio' })).toBeDisabled();
+  await expect(page.locator('#tab-hint')).toBeVisible();
+});
+
+test("on a phone (touch only), where tab audio can't be shared even if the browser claims it can, the button is disabled", async ({ page }) => {
+  await page.addInitScript(() => {
+    // A touch screen with no mouse or trackpad, as on an iPhone (whose Safari does have getDisplayMedia).
+    const real = window.matchMedia.bind(window);
+    window.matchMedia = (q: string) =>
+      q === '(any-pointer: fine)' ? ({ ...real(q), matches: false, media: q } as MediaQueryList) : real(q);
   });
   await page.goto('/?clip=metronome');
   const tab = page.getByRole('button', { name: 'Tab / system audio' });

@@ -18,9 +18,17 @@ describe('framesAt', () => {
 });
 
 describe('frameBytes', () => {
+  const bitmaps = (n: number) => Array.from({ length: n }, () => ({}) as ImageBitmap);
+
   it('counts 4 bytes per pixel per frame', () => {
-    const set = { frames: new Array(240), fps: 24, duration: 10, width: 480, height: 357 } as unknown as FrameSet;
+    const set: FrameSet = { frames: bitmaps(240), fps: 24, duration: 10, width: 480, height: 357, via: 'video' };
     expect(frameBytes(set)).toBe(240 * 480 * 357 * 4); // ~164 MB
+  });
+
+  it('counts a frame shown in several slots once (a slow video at 24 fps)', () => {
+    const [a, b] = bitmaps(2);
+    const set: FrameSet = { frames: [a, a, b, b], fps: 24, duration: 4 / 24, width: 10, height: 10, via: 'webcodecs' };
+    expect(frameBytes(set)).toBe(2 * 10 * 10 * 4);
   });
 });
 

@@ -15,6 +15,7 @@ function fakeDecoder() {
     duration: 10,
     width: 480,
     height: 360,
+    via: 'webcodecs',
   });
   return {
     decoder,
@@ -230,7 +231,7 @@ describe('timingOf', () => {
   it('uses the decoded duration', () => {
     const c = clip('a');
     expect(timingOf(c).duration).toBe(1);
-    c.frames = { frames: [], fps: 24, duration: 8, width: 1, height: 1 };
+    c.frames = { frames: [], fps: 24, duration: 8, width: 1, height: 1, via: 'webcodecs' };
     expect(timingOf(c)).toEqual({ duration: 8, bpm: 120, firstBeat: 0 });
   });
 });

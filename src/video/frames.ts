@@ -3,7 +3,14 @@
  *
  * A <video> element can't play backwards and seeks too slowly to scrub every
  * animation frame, so we decode once up front and then draw any frame instantly.
+ *
+ * MP4s are decoded with WebCodecs where the browser has it (fast, and immune to
+ * phone restrictions on loading video); anything else, or a browser without it,
+ * falls back to seeking a <video> element frame by frame.
  */
+
+import { NotSupported } from './mp4';
+import { decodeWithWebCodecs, webCodecsAvailable } from './webcodecs';
 
 export interface FrameSet {
   frames: ImageBitmap[];
@@ -11,6 +18,8 @@ export interface FrameSet {
   duration: number;
   width: number;
   height: number;
+  /** How it was decoded. */
+  via: 'webcodecs' | 'video';
 }
 
 export interface ExtractOptions {
@@ -27,13 +36,31 @@ const DEFAULTS: ExtractOptions = { fps: 24, maxWidth: 480, maxDuration: 20 };
 
 export async function extractFrames(src: string, opts: Partial<ExtractOptions> = {}): Promise<FrameSet> {
   const o = { ...DEFAULTS, ...opts };
-  // Download the whole clip first, then decode it from memory: phone browsers
-  // (iPhone Safari especially) can stall streaming a video they aren't playing.
-  // Your own videos are already in memory (blob: URLs).
+  // Download the whole clip first, then decode it from memory. Your own videos are already in memory (blob: URLs).
   const local = src.startsWith('blob:');
-  const url = local ? src : URL.createObjectURL(await downloadVideo(src, (f) => o.onProgress?.(f * DOWNLOAD_SHARE)));
-  const decodeProgress = (f: number) => o.onProgress?.(local ? f : DOWNLOAD_SHARE + f * (1 - DOWNLOAD_SHARE));
+  const blob = local ? await (await fetch(src)).blob() : await downloadVideo(src, (f) => o.onProgress?.(f * DOWNLOAD_SHARE));
+  const decode = { ...o, onProgress: (f: number) => o.onProgress?.(local ? f : DOWNLOAD_SHARE + f * (1 - DOWNLOAD_SHARE)) };
 
+  let webCodecsError: Error | null = null;
+  if (webCodecsAvailable()) {
+    try {
+      return await decodeWithWebCodecs(await blob.arrayBuffer(), decode);
+    } catch (err) {
+      if (!(err instanceof NotSupported)) webCodecsError = err as Error; // a real failure: still try the other way
+    }
+  }
+  try {
+    return await decodeWithVideoElement(blob, decode);
+  } catch (err) {
+    const e = err as Error;
+    if (webCodecsError) e.message = `${webCodecsError.message} Then with a video element: ${e.message}`;
+    throw e;
+  }
+}
+
+/** Decode by seeking a <video> element to each frame in turn and copying it. */
+async function decodeWithVideoElement(blob: Blob, o: ExtractOptions): Promise<FrameSet> {
+  const url = URL.createObjectURL(blob);
   const video = document.createElement('video');
   video.muted = true;
   video.playsInline = true;
@@ -41,8 +68,7 @@ export async function extractFrames(src: string, opts: Partial<ExtractOptions> =
   const frames: ImageBitmap[] = [];
   let count = 0;
   try {
-    // Only the metadata (size and length) is needed before seeking: iPhones may not
-    // buffer any frames of a video that isn't playing until it is asked for one.
+    // Only the metadata (size and length) is needed before seeking.
     const opened = waitForEvent(video, 'loadedmetadata', LOAD_TIMEOUT_MS, 'Timed out opening the video.');
     video.src = url;
     await opened;
@@ -57,9 +83,9 @@ export async function extractFrames(src: string, opts: Partial<ExtractOptions> =
       // Aim for the middle of each frame's time slot to avoid landing on a boundary.
       await seek(video, (i + 0.5) / o.fps);
       frames.push(await createImageBitmap(video, { resizeWidth: width, resizeHeight: height, resizeQuality: 'medium' }));
-      decodeProgress((i + 1) / count);
+      o.onProgress?.((i + 1) / count);
     }
-    return { frames, fps: o.fps, duration: count / o.fps, width, height };
+    return { frames, fps: o.fps, duration: count / o.fps, width, height, via: 'video' };
   } catch (err) {
     // Say where it got stuck, so a screenshot of the message is enough to go on.
     const where = count ? `frame ${frames.length + 1} of ${count}, ` : '';
@@ -71,7 +97,7 @@ export async function extractFrames(src: string, opts: Partial<ExtractOptions> =
     // Always let go of the video, even on failure: phones have only a few decoders to go round.
     video.removeAttribute('src');
     video.load();
-    if (!local) URL.revokeObjectURL(url);
+    URL.revokeObjectURL(url);
   }
 }
 
@@ -185,13 +211,13 @@ export function drawFrameAt(ctx: CanvasRenderingContext2D, set: FrameSet, time: 
   return mix < 0.5 ? a : b;
 }
 
-/** Memory held by a decoded clip: every frame is stored uncompressed as RGBA. */
+/** Memory held by a decoded clip: every frame is stored uncompressed as RGBA (a frame shown in several slots once). */
 export function frameBytes(set: FrameSet): number {
-  return set.frames.length * set.width * set.height * 4;
+  return new Set(set.frames).size * set.width * set.height * 4;
 }
 
 export function disposeFrames(set: FrameSet): void {
-  set.frames.forEach((f) => f.close());
+  new Set(set.frames).forEach((f) => f.close());
 }
 
 /**
