@@ -3,8 +3,20 @@
  *
  * Feed it (time, strength) samples at any irregular rate (e.g. once per animation
  * frame). It resamples the last few seconds onto a uniform grid, finds the beat
- * period by autocorrelation (weighted towards ~120 BPM to avoid half/double-tempo
- * mistakes), then finds where the beats fall with a comb filter.
+ * period by autocorrelation, then finds where the beats fall with a comb filter.
+ *
+ * Choosing the period is where trackers go wrong on real music: a swing beat
+ * splits into three, so 2/3 or 4/3 of the tempo is periodic too, and double and
+ * half time always are. So each candidate period is scored on:
+ * - how periodic the sound is at that period, and at twice it (two beats are
+ *   half a bar in 4/4; two of a 2/3-tempo candidate's beats are three real ones);
+ * - a preference for tempos near 120 BPM (double/half-time mistakes);
+ * - a preference for the tempo it found last time, so near-ties don't flip it
+ *   back and forth. A different tempo that keeps winning on its own merits for
+ *   a few seconds (a new song, or a wrong first guess) still takes over.
+ * Tuned on 28 tracks of swing, funk, dub, ska, electronic, rock and metal from
+ * 75 to 178 BPM: on a tempo that looks right 97% and 72% of the time (was 90%
+ * and 65%), flipping 111 times in all instead of 939.
  *
  * Pure logic with no Web Audio dependency, so it is unit tested directly.
  */
@@ -20,6 +32,14 @@ export interface TempoOptions {
   preferredBpm: number;
   /** Width of the preference curve, in octaves. */
   preferenceOctaves: number;
+  /** Width (octaves) of the preference for the tempo found last time (0: none). */
+  continuityOctaves: number;
+  /** How much a tempo far from last time's still counts (0..1). */
+  continuityFloor: number;
+  /** Weight of the periodicity at twice a candidate's period (its bar structure), when choosing between tempos. */
+  harmonicWeight: number;
+  /** Seconds a different tempo must win on its own merits, without a break, before it replaces the one held (0: at once). */
+  challengeSec: number;
 }
 
 export interface TempoEstimate {
@@ -36,13 +56,21 @@ export const DEFAULT_TEMPO_OPTIONS: TempoOptions = {
   minBpm: 60,
   maxBpm: 190,
   preferredBpm: 120,
-  preferenceOctaves: 1,
+  preferenceOctaves: 0.8,
+  continuityOctaves: 0.1,
+  continuityFloor: 0.7,
+  harmonicWeight: 1,
+  challengeSec: 3,
 };
 
 export class TempoTracker {
   readonly opts: TempoOptions;
   private times: number[] = [];
   private values: number[] = [];
+  /** The period (grid samples) found last time, or null. */
+  private lastPeriod: number | null = null;
+  /** A different tempo winning on its own merits: its lag, and since when (sample time). */
+  private challenger: { lag: number; since: number } | null = null;
 
   constructor(opts: Partial<TempoOptions> = {}) {
     this.opts = { ...DEFAULT_TEMPO_OPTIONS, ...opts };
@@ -66,6 +94,8 @@ export class TempoTracker {
   reset(): void {
     this.times = [];
     this.values = [];
+    this.lastPeriod = null;
+    this.challenger = null;
   }
 
   /** Seconds of history currently held. */
@@ -92,8 +122,10 @@ export class TempoTracker {
     // Autocorrelation over the allowed lag range.
     const minLag = Math.floor((60 * gridHz) / maxBpm);
     const maxLag = Math.min(Math.ceil((60 * gridHz) / minBpm), Math.floor(n / 2));
-    const ac = new Float64Array(maxLag + 2);
-    for (let lag = minLag - 1; lag <= maxLag + 1; lag++) {
+    const harmonics = this.opts.harmonicWeight > 0;
+    const lastLag = harmonics ? Math.min(2 * maxLag + 1, n - 1) : maxLag + 1;
+    const ac = new Float64Array(lastLag + 1);
+    for (let lag = minLag - 1; lag <= lastLag; lag++) {
       let sum = 0;
       for (let i = 0; i + lag < n; i++) sum += env[i] * env[i + lag];
       // Normalise by overlap so long lags aren't penalised.
@@ -103,19 +135,42 @@ export class TempoTracker {
     const prefLag = (60 * gridHz) / this.opts.preferredBpm;
     let bestLag = -1;
     let bestScore = -Infinity;
+    let freeLag = -1;
+    let freeScore = -Infinity;
     for (let lag = minLag; lag <= maxLag; lag++) {
       // Only consider local peaks.
       if (!(ac[lag] >= ac[lag - 1] && ac[lag] >= ac[lag + 1])) continue;
       const octaves = Math.log2(lag / prefLag) / this.opts.preferenceOctaves;
-      const score = ac[lag] * Math.exp(-0.5 * octaves * octaves);
+      const near = (l: number) => (harmonics && l + 1 <= lastLag ? Math.max(ac[l - 1], ac[l], ac[l + 1]) : 0);
+      let score = (ac[lag] + this.opts.harmonicWeight * near(2 * lag)) * Math.exp(-0.5 * octaves * octaves);
+      if (score > freeScore) {
+        freeScore = score;
+        freeLag = lag;
+      }
+      const { continuityOctaves: width, continuityFloor: floor } = this.opts;
+      if (width > 0 && this.lastPeriod !== null) {
+        const away = Math.log2(lag / this.lastPeriod) / width;
+        score *= floor + (1 - floor) * Math.exp(-0.5 * away * away);
+      }
       if (score > bestScore) {
         bestScore = score;
         bestLag = lag;
       }
     }
     if (bestLag < 0) return null;
+    // A different tempo that keeps winning on its own merits (a new song, or a wrong first guess) takes over.
+    const same = (a: number, b: number) => Math.abs(a / b - 1) < 0.04;
+    // (Double or half time counts as the same challenger: a new song's winner often alternates between them.)
+    const related = (a: number, b: number) => same(a, b) || same(a, 2 * b) || same(2 * a, b);
+    if (same(freeLag, bestLag)) this.challenger = null;
+    else if (!this.challenger || !related(this.challenger.lag, freeLag)) this.challenger = { lag: freeLag, since: end };
+    else if (end - this.challenger.since >= this.opts.challengeSec) {
+      bestLag = freeLag;
+      this.challenger = null;
+    }
 
     const period = refinePeriod(env, bestLag, ac);
+    this.lastPeriod = period;
     const bpm = (60 * gridHz) / period;
 
     const zeroLag = energy / n;

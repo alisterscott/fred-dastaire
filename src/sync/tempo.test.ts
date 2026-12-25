@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { TempoTracker, resample, detrend } from './tempo';
-import { beatEnvelope } from '../test/synth';
+import { beatEnvelope, rng } from '../test/synth';
 
 function track(samples: { t: number; v: number }[], opts = {}) {
   const tracker = new TempoTracker(opts);
@@ -71,6 +71,78 @@ describe('TempoTracker', () => {
     for (const s of beatEnvelope({ bpm: 100, duration: 10 })) tracker.addSample(s.t, s.v);
     for (const s of beatEnvelope({ bpm: 130, duration: 10 })) tracker.addSample(s.t + 10, s.v);
     expect(tracker.estimate()!.bpm).toBeCloseTo(130, 0);
+  });
+});
+
+/** Feed samples, estimating every 0.15 s as the page does: the tempo found at each time. */
+function follow(tracker: TempoTracker, samples: { t: number; v: number }[]): { t: number; bpm: number }[] {
+  const found: { t: number; bpm: number }[] = [];
+  let last = -Infinity;
+  for (const s of samples) {
+    tracker.addSample(s.t, s.v);
+    if (s.t - last < 0.15) continue;
+    last = s.t;
+    const est = tracker.estimate();
+    if (est) found.push({ t: s.t, bpm: est.bpm });
+  }
+  return found;
+}
+
+describe('TempoTracker over time', () => {
+  it('hears a swung beat at its own tempo, not half of it', () => {
+    // Kick on 1 and 3, a weaker snare on 2 and 4, and a swung off-beat two thirds of the way through each beat
+    // (as in swing and shuffle). Every other beat repeats exactly, which once made the tracker answer half the tempo.
+    const bpm = 150;
+    const random = rng(3);
+    const beat = 60 / bpm;
+    const hit = (since: number, v: number) => (since >= 0 ? v * Math.exp(-since / 0.03) : 0);
+    const samples = Array.from({ length: 600 }, (_, i) => {
+      const t = i / 60;
+      const n = Math.floor(t / beat);
+      const into = t - n * beat;
+      return { t, v: hit(into, n % 2 ? 0.6 : 1.5) + hit(into - (2 / 3) * beat, 0.6) + 0.05 * random() };
+    });
+    const heard = (o = {}) => {
+      const tracker = new TempoTracker(o);
+      for (const s of samples) tracker.addSample(s.t, s.v);
+      return Math.round(tracker.estimate()!.bpm);
+    };
+    expect(heard({ harmonicWeight: 0, preferenceOctaves: 1 })).toBe(75); // (the tracker as it was)
+    expect(heard()).toBe(150);
+  });
+
+  it('holds on to its tempo through a short stretch of a different beat (a break), rather than flipping to it and back', () => {
+    const music = [
+      ...beatEnvelope({ bpm: 100, duration: 15 }),
+      ...beatEnvelope({ bpm: 150, duration: 4, seed: 2 }).map((s) => ({ t: s.t + 15, v: s.v })),
+      ...beatEnvelope({ bpm: 100, duration: 15, seed: 3 }).map((s) => ({ t: s.t + 19, v: s.v })),
+    ];
+    const flips = (o = {}) => {
+      const found = follow(new TempoTracker(o), music).filter((f) => f.t > 6);
+      return found.filter((f, i) => i > 0 && Math.abs(f.bpm / found[i - 1].bpm - 1) > 0.08).length;
+    };
+    const before = { continuityOctaves: 0, challengeSec: 0, harmonicWeight: 0, preferenceOctaves: 1 };
+    expect(flips(before)).toBeGreaterThanOrEqual(2); // (the tracker as it was)
+    expect(flips()).toBe(0);
+  });
+
+  it('follows a new song, once its tempo has kept winning for a few seconds', () => {
+    const tracker = new TempoTracker();
+    const before = follow(tracker, beatEnvelope({ bpm: 100, duration: 15 }));
+    expect(before.at(-1)!.bpm).toBeCloseTo(100, 0);
+    const after = follow(tracker, beatEnvelope({ bpm: 132, duration: 20 }).map((s) => ({ t: s.t + 15, v: s.v })));
+    const changed = after.find((f) => Math.abs(f.bpm - 132) < 2)!;
+    expect(changed).toBeDefined();
+    expect(changed.t - 15).toBeLessThan(12); // (8 s window, then 3 s of the new tempo winning)
+    for (const f of after.filter((x) => x.t > changed.t)) expect(Math.abs(f.bpm / 132 - 1)).toBeLessThan(0.02);
+  });
+
+  it('forgets the tempo it was holding on a reset (a new song after a pause)', () => {
+    const tracker = new TempoTracker();
+    follow(tracker, beatEnvelope({ bpm: 100, duration: 12 }));
+    tracker.reset();
+    const next = follow(tracker, beatEnvelope({ bpm: 132, duration: 6 }));
+    expect(Math.abs(next[0].bpm / 132 - 1)).toBeLessThan(0.02); // straight away: nothing to hold on to
   });
 });
 

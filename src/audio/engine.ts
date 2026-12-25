@@ -23,6 +23,9 @@ const SILENCE_LEVEL = 4;
 const LEVEL_DECAY = 0.4;
 /** How often (s) to re-run tempo estimation. */
 const ESTIMATE_INTERVAL = 0.15;
+/** Silence (s) after which the next music is a new song: the tempo tracker forgets the last one's tempo.
+ *  (Counted once the held level has fallen away, a few seconds after the music stops.) */
+const NEW_SONG_SILENCE = 1.5;
 
 export class AudioEngine {
   readonly ctx: AudioContext;
@@ -52,6 +55,8 @@ export class AudioEngine {
   private lastEstimateAt = -Infinity;
   /** The beat (of the clock) the latest new section began on, until taken. */
   private newSection: number | null = null;
+  /** When the input went silent (audio-clock time), or null while there's sound. */
+  private silentSince: number | null = null;
 
   constructor() {
     this.ctx = new AudioContext({ latencyHint: 'interactive' });
@@ -115,6 +120,7 @@ export class AudioEngine {
     this.energy.reset();
     this.sections.reset();
     this.newSection = null;
+    this.silentSince = null;
   }
 
   /** The beat (of the clock) a new section of the music began on, if one has since the last call. */
@@ -147,6 +153,12 @@ export class AudioEngine {
         });
       }
 
+      // A gap between songs: start the next one afresh, rather than holding on to this one's tempo.
+      this.silentSince = silenceSince(this.silentSince, this.level, now);
+      if (this.silentSince !== null && now - this.silentSince >= NEW_SONG_SILENCE && this.tempo.historySec > 0) {
+        this.tempo.reset();
+      }
+
       if (now - this.lastEstimateAt >= ESTIMATE_INTERVAL) {
         this.lastEstimateAt = now;
         this.lastEstimate = this.level < SILENCE_LEVEL ? null : this.tempo.estimate();
@@ -173,6 +185,11 @@ export class AudioEngine {
       if (found !== null) this.newSection = found;
     }
   }
+}
+
+/** When the silence now going on began, or null while there is sound. */
+export function silenceSince(since: number | null, level: number, now: number): number | null {
+  return level >= SILENCE_LEVEL ? null : (since ?? now);
 }
 
 /** Peak-hold level meter: jumps up instantly, decays slowly. */
