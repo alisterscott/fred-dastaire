@@ -10,6 +10,7 @@ import { AutoStyle, STYLES, type Style } from './sync/autoStyle';
 import { clipBeatCount, clipTimeFor, speedRatio, type Mode } from './sync/choreo';
 import { ShuffleSchedule } from './sync/shuffle';
 import { initFullscreen } from './ui/fullscreen';
+import { initWakeLock } from './ui/wakeLock';
 import { drawFrameAt, extractFirstPlayable } from './video/frames';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -28,6 +29,7 @@ const ui = {
   sourceLabel: $('source-label'),
   srcMic: $<HTMLButtonElement>('src-mic'),
   srcTab: $<HTMLButtonElement>('src-tab'),
+  tabHint: $('tab-hint'),
   srcFileButton: $<HTMLButtonElement>('src-file-button'),
   srcFile: $<HTMLInputElement>('src-file'),
   srcStop: $<HTMLButtonElement>('src-stop'),
@@ -65,9 +67,15 @@ let clipTime = 0;
 let customCount = 0;
 /** What was last drawn, so an unchanged frame isn't redrawn 60 times a second. */
 let drawn: { clip: Clip | null; time: number } = { clip: null, time: NaN };
-/** Clip switches made by shuffle, and style changes made by Auto: for tests and debugging. */
+/** Recent clip switches made by shuffle, and style changes made by Auto: for tests and debugging. */
 const switches: { beat: number; id: string }[] = [];
 const styleChanges: { beat: number; mode: Mode }[] = [];
+const LOG_LENGTH = 100;
+function log<T>(list: T[], entry: T) {
+  list.push(entry);
+  if (list.length > LOG_LENGTH) list.shift();
+}
+const wakeLock = initWakeLock();
 
 // ---------- status line ----------
 
@@ -110,6 +118,7 @@ async function connect(open: (ctx: AudioContext) => Promise<AudioSource>, button
     ui.sourceLabel.textContent = `Listening to: ${src.label}`;
     ui.srcStop.disabled = false;
     for (const b of [ui.srcMic, ui.srcTab]) b.setAttribute('aria-pressed', String(b === button));
+    wakeLock.set(true);
     setStatus(HINT_LISTENING, 'hint');
   } catch (err) {
     const e = err as Error;
@@ -119,6 +128,7 @@ async function connect(open: (ctx: AudioContext) => Promise<AudioSource>, button
 
 function disconnect(message = '') {
   engine?.stop();
+  wakeLock.set(false);
   ui.srcStop.disabled = true;
   ui.sourceLabel.textContent = 'No music connected.';
   for (const b of [ui.srcMic, ui.srcTab]) b.setAttribute('aria-pressed', 'false');
@@ -127,6 +137,11 @@ function disconnect(message = '') {
 
 ui.srcMic.addEventListener('click', () => connect(openMic, ui.srcMic));
 ui.srcTab.addEventListener('click', () => connect(openTabAudio, ui.srcTab));
+// Phones (and some browsers) can't share tab audio: say so up front instead of failing on a tap.
+if (!navigator.mediaDevices?.getDisplayMedia) {
+  ui.srcTab.disabled = true;
+  ui.tabHint.hidden = false;
+}
 ui.srcFileButton.addEventListener('click', () => ui.srcFile.click());
 ui.srcFile.addEventListener('change', () => {
   const file = ui.srcFile.files?.[0];
@@ -137,7 +152,11 @@ ui.srcStop.addEventListener('click', () => disconnect());
 
 // ---------- clips ----------
 
-library.onError = (clip, err) => setStatus(`Couldn't load "${clip.title}": ${err.message}`);
+library.onError = (clip, err, byHand) => {
+  // A clip the shuffle was preparing in the background is skipped quietly (and retried once).
+  if (byHand) setStatus(`Couldn't load "${clip.title}": ${err.message}`);
+  else console.warn(`Shuffle skipped "${clip.title}": ${err.message}`);
+};
 
 /** Put a decoded clip on screen and show its settings. */
 function show(clip: Clip) {
@@ -185,6 +204,7 @@ function menuGroup(label: string): HTMLOptGroupElement {
 
 async function loadClipList() {
   const res = await fetch(new URL('clips/clips.json', document.baseURI));
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const entries: ClipEntry[] = await res.json();
   for (const e of entries) addClip(clipFromEntry(e, document.baseURI), e.group);
 }
@@ -229,7 +249,7 @@ function shuffleStep(beatPos: number) {
   auto.restart(); // a new segment starts its clip (or the same one, if the next isn't ready) from its first beat
   if (next) {
     show(next);
-    switches.push({ beat: schedule.segmentStart, id: next.id });
+    log(switches, { beat: schedule.segmentStart, id: next.id });
   }
 }
 
@@ -271,7 +291,7 @@ function styledBeat(localBeat: number, timing: ReturnType<typeof timingOf>): num
   const before = auto.switchedAt;
   auto.update(localBeat, clipBeatCount(timing), engine?.energy.quietness ?? 0);
   if (auto.switchedAt !== before && auto.switchedAt !== null) {
-    styleChanges.push({ beat: schedule.segmentStart + auto.switchedAt, mode: auto.mode });
+    log(styleChanges, { beat: schedule.segmentStart + auto.switchedAt, mode: auto.mode });
   }
   mode = auto.mode;
   return auto.clipBeat(localBeat);
@@ -347,7 +367,12 @@ export type FredState = ReturnType<typeof snapshot>;
 // ---------- start ----------
 
 async function start() {
-  await loadClipList();
+  try {
+    await loadClipList();
+  } catch (err) {
+    setStatus(`Couldn't load the list of clips (${(err as Error).message}). Check your connection and reload the page.`);
+    return;
+  }
   // ?clip=<id> picks a clip (used by the tests, and handy for sharing a link).
   const wanted = library.clips.get(new URLSearchParams(location.search).get('clip') ?? '');
   // Shuffle is on by default; a link to a particular clip starts with it off, so that clip stays on screen.

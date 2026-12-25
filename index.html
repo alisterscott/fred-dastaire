@@ -33,10 +33,11 @@
         <fieldset>
           <legend>Music source</legend>
           <button id="src-mic" type="button">Microphone</button>
-          <button id="src-tab" type="button">Tab / system audio</button>
+          <button id="src-tab" type="button" aria-describedby="tab-hint">Tab / system audio</button>
           <button id="src-file-button" type="button">Audio file</button>
           <input id="src-file" type="file" accept="audio/*" hidden />
           <button id="src-stop" type="button" disabled>Stop</button>
+          <p class="hint" id="tab-hint" hidden>This browser can't share tab audio: use the microphone, or Chrome or Edge on a computer.</p>
           <p class="hint" id="source-label">No music connected.</p>
         </fieldset>
 

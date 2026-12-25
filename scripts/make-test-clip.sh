@@ -11,7 +11,7 @@ ffmpeg -y -loglevel error \
 [bg][1]overlay=x=210:y='240-190*abs(sin(2*PI*t))':shortest=1" \
   -c:v libvpx-vp9 -b:v 0 -crf 40 -g 12 -keyint_min 12 -pix_fmt yuv420p -an \
   public/clips/metronome.webm
-# H.264 copy for browsers that can't open WebM (e.g. some embedded browsers).
+# H.264 copy: listed first in clips.json, as it decodes fastest (especially in Safari).
 ffmpeg -y -loglevel error -i public/clips/metronome.webm \
   -c:v libx264 -g 12 -keyint_min 12 -sc_threshold 0 -pix_fmt yuv420p -an -movflags +faststart public/clips/metronome.mp4
 echo "wrote public/clips/metronome.webm and .mp4"

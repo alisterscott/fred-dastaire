@@ -3,8 +3,9 @@
  *
  * Decoded frames are big (~165 MB per 10 s clip), so only the clip on screen and
  * the one planned next are kept in memory; everything else is freed. A clip that
- * fails to decode is marked failed and dropped from the shuffle, so one bad file
- * can't stall it.
+ * fails to decode is dropped from the shuffle, so one bad file can't stall it: at
+ * once if it was picked by hand, or after a second try if the shuffle was
+ * decoding it in the background (phones sometimes stall for no lasting reason).
  *
  * Decoding is injected, so this logic is unit tested without a browser.
  */
@@ -38,11 +39,16 @@ export interface Clip {
   credit: string;
   shuffle: boolean;
   frames?: FrameSet;
-  /** Set once decoding has failed; the clip is then left out of the shuffle. */
+  /** Set once the clip is given up on: it is then left out of the shuffle. */
   failed?: boolean;
+  /** Failed decodes since it last decoded. */
+  failures?: number;
 }
 
 export type Decoder = (srcs: string[], onProgress?: (fraction: number) => void) => Promise<FrameSet>;
+
+/** Times the shuffle tries to decode a clip in the background before leaving it out. */
+export const BACKGROUND_TRIES = 2;
 
 export function clipFromEntry(e: ClipEntry, baseURI: string): Clip {
   return {
@@ -62,8 +68,11 @@ export function timingOf(clip: Clip): ClipTiming {
 
 export class ClipLibrary {
   readonly clips = new Map<string, Clip>();
-  /** Called when a clip can't be decoded. */
-  onError: (clip: Clip, err: Error) => void = () => {};
+  /**
+   * Called when a clip can't be decoded. `byHand` says whether it was picked by
+   * hand (worth telling the user) or being prepared by the shuffle in the background.
+   */
+  onError: (clip: Clip, err: Error, byHand: boolean) => void = () => {};
 
   private rotation: Rotation<Clip>;
   private shuffling = false;
@@ -142,37 +151,43 @@ export class ClipLibrary {
     if (clip.frames) return Promise.resolve(clip.frames);
     let job = this.loading.get(clip);
     if (!job) {
-      job = this.decoder(clip.srcs, onProgress)
-        .then((set) => {
+      job = this.decoder(clip.srcs, onProgress).then(
+        (set) => {
+          this.loading.delete(clip);
           clip.frames = set;
+          clip.failures = 0;
           if (clip.failed) {
             clip.failed = false; // a retry worked: let it back into the shuffle
             this.updatePool();
           }
-          return set;
-        })
-        .catch((err: Error) => {
-          this.fail(clip, err);
-          return undefined;
-        })
-        .finally(() => {
-          this.loading.delete(clip);
           this.prune(); // it may no longer be wanted by the time it finished
-        });
+          return set;
+        },
+        (err: Error) => {
+          this.loading.delete(clip); // first, so a retry starts a fresh decode
+          this.fail(clip, err);
+          this.prune();
+          return undefined;
+        },
+      );
       this.loading.set(clip, job);
     }
     return job;
   }
 
   private fail(clip: Clip, err: Error): void {
-    clip.failed = true;
-    this.updatePool();
-    // Don't wait forever for a clip that will never be ready.
+    const byHand = this.choosing === clip;
+    clip.failures = (clip.failures ?? 0) + 1;
+    if (byHand || clip.failures >= BACKGROUND_TRIES) {
+      clip.failed = true;
+      this.updatePool();
+    }
+    // Don't wait forever for a clip that isn't ready: plan again (it may get its second try).
     if (this.rotation.planned === clip) {
       this.rotation.plan(this.shuffling);
       this.refreshPlan();
     }
-    this.onError(clip, err);
+    this.onError(clip, err, byHand);
   }
 
   /** Free the frames of every clip except the one on screen and the one planned next. */

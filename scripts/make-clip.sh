@@ -27,6 +27,6 @@ ffmpeg -y -loglevel error -ss "$start" -t "$duration" -i "$src" \
   -vf "$filters" \
   -c:v libvpx-vp9 -b:v 0 -crf 34 -row-mt 1 "${GOP[@]}" -pix_fmt yuv420p -an \
   "$out"
-# H.264 copy for browsers that can't open WebM.
+# H.264 copy: listed first in clips.json, as it decodes fastest (especially in Safari).
 ffmpeg -y -loglevel error -i "$out" -c:v libx264 -crf 23 "${GOP[@]}" -sc_threshold 0 -pix_fmt yuv420p -an -movflags +faststart "${out%.webm}.mp4"
 echo "wrote $out and ${out%.webm}.mp4 ($(du -ch "$out" "${out%.webm}.mp4" | tail -1 | cut -f1))"

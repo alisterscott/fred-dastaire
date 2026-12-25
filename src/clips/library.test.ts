@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ClipLibrary, clipFromEntry, timingOf, type Clip } from './library';
+import { BACKGROUND_TRIES, ClipLibrary, clipFromEntry, timingOf, type Clip } from './library';
 import type { FrameSet } from '../video/frames';
 import { rng } from '../test/synth';
 
@@ -47,9 +47,10 @@ function setup(ids = ['a', 'b', 'c', 'd']) {
   const fake = fakeDecoder();
   const lib = new ClipLibrary(fake.decoder, rng(4));
   const errors: string[] = [];
-  lib.onError = (c) => errors.push(c.id);
+  const skipped: string[] = [];
+  lib.onError = (c, _err, byHand) => (byHand ? errors : skipped).push(c.id);
   for (const id of ids) lib.add(clip(id));
-  return { lib, fake, errors, get: (id: string) => lib.clips.get(id)! };
+  return { lib, fake, errors, skipped, get: (id: string) => lib.clips.get(id)! };
 }
 
 describe('ClipLibrary', () => {
@@ -111,26 +112,50 @@ describe('ClipLibrary', () => {
     expect(lib.current).toBe(get('a'));
   });
 
-  it('skips a clip that fails to decode instead of stalling the shuffle', async () => {
+  it('skips a clip that keeps failing to decode instead of stalling the shuffle', async () => {
     // Regression: a planned clip that never decoded stopped shuffle for good.
-    const { lib, fake, errors, get } = setup();
+    const { lib, fake, errors, skipped, get } = setup();
     const chosen = lib.choose(get('a'));
     await fake.finish('a');
     await chosen;
     lib.setShuffling(true);
     const bad = lib.planned!;
-    await fake.fail(bad.id);
-    expect(errors).toEqual([bad.id]);
-    expect(lib.planned).not.toBe(bad);
-    expect(lib.planned).not.toBeNull();
-    await fake.ready(lib.planned!.id);
-    expect(lib.advance()).not.toBeNull();
-    // And it is never planned again.
+    // Every attempt to decode the bad clip fails; the others work.
+    for (let i = 0; i < 40 && (bad.failures ?? 0) < BACKGROUND_TRIES; i++) {
+      const planned = lib.planned!;
+      if (planned === bad) {
+        await fake.fail(bad.id);
+        expect(lib.planned).not.toBeNull(); // it moves on rather than waiting
+      } else {
+        await fake.ready(planned.id);
+        expect(lib.advance()).toBe(planned);
+      }
+    }
+    expect(bad.failures).toBe(BACKGROUND_TRIES);
+    expect(bad.failed).toBe(true);
+    expect(skipped).toEqual([bad.id, bad.id]);
+    expect(errors).toEqual([]); // background failures aren't shown over the dancing
+    // Once given up on, it is never planned again.
     for (let i = 0; i < 20; i++) {
       expect(lib.planned).not.toBe(bad);
       await fake.ready(lib.planned!.id);
       expect(lib.advance()).not.toBeNull();
     }
+  });
+
+  it('gives a clip that failed once in the background a second try', async () => {
+    const { lib, fake, get } = setup(['a', 'b']);
+    const chosen = lib.choose(get('a'));
+    await fake.finish('a');
+    await chosen;
+    lib.setShuffling(true);
+    expect(lib.planned).toBe(get('b')); // the only other clip
+    await fake.fail('b');
+    expect(get('b').failed).toBeFalsy();
+    expect(lib.planned).toBe(get('b')); // tried again
+    await fake.finish('b');
+    expect(lib.advance()).toBe(get('b'));
+    expect(get('b').failures).toBe(0);
   });
 
   it('reports a chosen clip that fails, keeping the current one', async () => {
