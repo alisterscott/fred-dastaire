@@ -16,6 +16,8 @@ Pick a music source:
 - **Tab / system audio**: play SoundCloud, YouTube or Spotify in another tab, press the button, choose that tab and turn on *Share tab audio*. This works in Chrome and Edge on desktop. Windows can share all system audio.
 - **Audio file**: plays a local file through the page.
 
+The tempo is found by listening: it settles within a few seconds and then holds on to it, so a fill or a break doesn't make the dancer suddenly go twice as fast or half as fast. A new song takes over after a few seconds of its tempo winning, or straight away after a pause of a few seconds between songs. Some songs can fairly be heard at two tempos (a fast song at half its listed tempo, say), and the dancer may follow either.
+
 On a phone, use the demo track, the microphone or an audio file (phones can't share tab audio, so that button is disabled). The screen stays on while music is connected.
 
 The bottom of the page shows which version is running. Browsers may keep the previous version for up to 10 minutes after a deploy; when a newer one is out, a reload button appears there.
@@ -54,7 +56,7 @@ audio source ─► AudioWorklet ─► OnsetDetector ─► TempoTracker ─►
 | [src/audio/soundWorklet.ts](src/audio/soundWorklet.ts), [analysis.ts](src/audio/analysis.ts), [spectrum.ts](src/audio/spectrum.ts) | Analyse every sample on the browser's audio thread, which keeps going when the page is busy: a spectrum every ~16 ms (computed as an AnalyserNode does), its onset strength, level, power and profile (the level in 7 bands up to ~12 kHz), each with its audio-clock time. The page picks them up each animation frame, so a stalling phone can't make it miss beats. (Where the worklet can't load, the page reads an AnalyserNode instead.) |
 | [src/audio/onset.ts](src/audio/onset.ts) | Turns each spectrum frame into an onset strength, weighted towards the kick drum |
 | [src/audio/engine.ts](src/audio/engine.ts) | Connects the source to the analysis, and feeds its results to the tempo tracker, beat clock and Auto style |
-| [src/sync/tempo.ts](src/sync/tempo.ts) | Finds BPM (autocorrelation) and where the beats fall (comb filter) |
+| [src/sync/tempo.ts](src/sync/tempo.ts) | Finds BPM (autocorrelation, checked against twice the beat length, and holding on to the last tempo unless another keeps winning) and where the beats fall (comb filter) |
 | [src/sync/beatClock.ts](src/sync/beatClock.ts) | Smooth beat counter that never jumps backwards and eases to a stop in silence |
 | [src/sync/choreo.ts](src/sync/choreo.ts) | Maps beat position to clip time: Loop, Ping-pong, Rock |
 | [src/sync/chorus.ts](src/sync/chorus.ts) | Chorus line: lays out the dancers in a row or a grid that fits the screen, merges 2 × 2 blocks into big panels at shuffle cuts, and remembers the leader's moves so followers can copy them a beat later |
