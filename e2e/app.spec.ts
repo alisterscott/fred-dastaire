@@ -119,7 +119,8 @@ test('your own video is listed with the dance clips, above the Test heading', as
 test('clips can be picked from the menu', async ({ page }) => {
   await openWithMetronome(page);
   await page.locator('#clip').selectOption('duet');
-  await expect(page.locator('#credit')).toContainText('Second Chorus');
+  // The credit changes once the clip has decoded, which takes a few seconds on CI.
+  await expect(page.locator('#credit')).toContainText('Second Chorus', { timeout: 30_000 });
   await page.locator('#clip').selectOption('solo');
   await expect.poll(async () => (await fred(page)).timing?.bpm, { timeout: 30_000 }).toBe(119.6);
 });
