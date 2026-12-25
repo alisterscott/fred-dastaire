@@ -180,10 +180,6 @@ export class Canon<Clip> {
     }
     return null;
   }
-
-  clear(): void {
-    this.history = [];
-  }
 }
 
 /** Each dancer's clip time: the leader's now, followers' from the leader's past (or `hold` until their turn). */

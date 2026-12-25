@@ -578,6 +578,11 @@ test('"Fill the screen" merges panels into bigger ones at shuffle cuts, alternat
   expect(merged).toContain(true);
   // A merged 3 × 2 has 3 dancers (one big), an individual one 6.
   expect(mosaic.length).toBe(mosaic.some((p) => p.span === 2) ? 3 : 6);
+
+  // Big panels come and go with the cuts, so with shuffle off every dancer has their own.
+  await expect.poll(async () => (await fred(page)).mosaic.length, { timeout: 30_000 }).toBe(3);
+  await page.getByLabel('Shuffle clips every').uncheck();
+  expect((await fred(page)).mosaic.length).toBe(6);
 });
 
 test('style can be switched, with a hint saying what each style does', async ({ page }) => {

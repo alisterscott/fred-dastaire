@@ -5,10 +5,10 @@ import { rng } from '../test/synth';
 
 /** A fake decoder: resolves each clip when told to, and records disposals. */
 function fakeDecoder() {
-  const pending = new Map<string, { resolve: (f: FrameSet) => void; reject: (e: Error) => void }>();
+  const pending = new Map<string, { resolve: (f: FrameSet) => void; reject: (e: Error) => void; onProgress?: (f: number) => void }>();
   const closed: string[] = [];
-  const decoder = (srcs: string[]) =>
-    new Promise<FrameSet>((resolve, reject) => pending.set(srcs[0], { resolve, reject }));
+  const decoder = (srcs: string[], onProgress?: (f: number) => void) =>
+    new Promise<FrameSet>((resolve, reject) => pending.set(srcs[0], { resolve, reject, onProgress }));
   const frames = (id: string): FrameSet => ({
     frames: [{ close: () => closed.push(id) } as unknown as ImageBitmap],
     fps: 24,
@@ -21,6 +21,8 @@ function fakeDecoder() {
     decoder,
     closed,
     pendingIds: () => [...pending.keys()],
+    /** Report decoding progress for `id`. */
+    progress: (id: string, fraction: number) => pending.get(id)!.onProgress?.(fraction),
     async finish(id: string) {
       pending.get(id)!.resolve(frames(id));
       pending.delete(id);
@@ -61,6 +63,37 @@ describe('ClipLibrary', () => {
     await fake.finish('a');
     expect(await chosen).toBe(true);
     expect(lib.current).toBe(get('a'));
+  });
+
+  it("shows progress for a clip the shuffle was already decoding, from where it's got to", async () => {
+    const { lib, fake, get } = setup();
+    const first = lib.choose(get('a'));
+    await fake.finish('a');
+    await first;
+    lib.setShuffling(true);
+    const next = lib.planned!;
+    fake.progress(next.id, 0.4); // decoding in the background
+    const seen: number[] = [];
+    const chosen = lib.choose(next, (f) => seen.push(f));
+    fake.progress(next.id, 0.7);
+    await fake.finish(next.id);
+    expect(await chosen).toBe(true);
+    expect(seen).toEqual([0.4, 0.7]);
+  });
+
+  it('reports progress only for the latest pick', async () => {
+    const { lib, fake, get } = setup();
+    const seenA: number[] = [];
+    const seenB: number[] = [];
+    const a = lib.choose(get('a'), (f) => seenA.push(f));
+    const b = lib.choose(get('b'), (f) => seenB.push(f));
+    fake.progress('a', 0.5); // superseded: mustn't show over b's progress
+    fake.progress('b', 0.2);
+    await fake.finish('a');
+    await fake.finish('b');
+    expect([await a, await b]).toEqual([false, true]);
+    expect(seenA).toEqual([0]);
+    expect(seenB).toEqual([0, 0.2]);
   });
 
   it('frees the previous clip when another is chosen (not shuffling)', async () => {
