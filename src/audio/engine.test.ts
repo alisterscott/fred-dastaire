@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { bandLevel, heldLevel } from './engine';
+import { bandLevel } from './analysis';
+import { heldLevel } from './engine';
 
 describe('bandLevel', () => {
   it('averages the first bins of the spectrum', () => {

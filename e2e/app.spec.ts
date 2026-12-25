@@ -95,7 +95,7 @@ test('decodes with WebCodecs where the browser can: no <video> element needed (i
 
 test('WebCodecs and <video> decoding give the same frames, in the same order', async ({ page }) => {
   test.setTimeout(60_000);
-  const frames = [0, 1, 2, 3, 7, 13, 50, 121, 200, 239];
+  const frames = [0, 1, 2, 3, 7, 13, 50, 121, 200, 238, 239];
   await page.goto('/?clip=duet');
   test.skip(!(await hasWebCodecs(page)), "this browser's WebCodecs can't decode H.264");
   await expect.poll(async () => (await fred(page)).frameCount, { timeout: 30_000 }).toBe(240);
@@ -108,10 +108,15 @@ test('WebCodecs and <video> decoding give the same frames, in the same order', a
   expect((await fred(page)).decodedVia).toBe('video');
   const viaVideo = await thumbnails(page, frames);
 
-  for (let i = 0; i < frames.length; i++) {
+  const last = frames.length - 1;
+  for (let i = 0; i < last; i++) {
     // Same frame: nearly identical (scaling may differ a little).
     expect(difference(viaWebCodecs[i], viaVideo[i]), `frame ${frames[i]}`).toBeLessThan(4);
   }
+  // Except that seeking a <video> right to the end of a clip can land a frame early on some
+  // machines (on GitHub's Linux runners, frame 239 came out as 238): allow that, and only that.
+  const lastMatches = [last, last - 1].map((k) => difference(viaWebCodecs[k], viaVideo[last]));
+  expect(Math.min(...lastMatches), 'last frame (or the one before)').toBeLessThan(4);
   // And frames a few apart really do differ, so the comparison means something.
   expect(difference(viaWebCodecs[4], viaVideo[6])).toBeGreaterThan(8);
 });
@@ -681,6 +686,47 @@ test('"Share link" copies a link to the set-up', async ({ page, context }) => {
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(page.url());
   expect(page.url()).toMatch(/\?clip=metronome&dancers=fill$/);
   await expect(share).toBeVisible({ timeout: 5_000 }); // its label comes back
+});
+
+test('the tempo holds steady while the page is busy (beats are found on the audio thread)', async ({ page }) => {
+  test.setTimeout(60_000);
+  await openWithMetronome(page);
+  // A struggling phone: the page stalls for 60 ms out of every 80, far longer than one look at the sound.
+  await page.evaluate(() => {
+    setInterval(() => {
+      const until = performance.now() + 60;
+      while (performance.now() < until);
+    }, 80);
+  });
+  await page.getByRole('button', { name: 'Microphone' }).click();
+  await expect.poll(async () => (await fred(page)).analysis).toBe('audio thread');
+  const seen: number[] = [];
+  const tempo = async () => {
+    const bpm = (await fred(page)).bpm;
+    seen.push(+bpm.toFixed(1));
+    return bpm;
+  };
+  await expect
+    .poll(async () => Math.abs((await tempo()) - 120) < 1.5, { timeout: 30_000, intervals: [500], message: 'settles on 120 BPM' })
+    .toBe(true)
+    .catch((err: Error) => {
+      throw new Error(`${err.message}\ntempo every ½ s: ${seen.join(' ')}`);
+    });
+  for (let i = 0; i < 10; i++) {
+    await page.waitForTimeout(500);
+    expect(Math.abs((await tempo()) - 120), `holds 120 BPM: ${seen.join(' ')}`).toBeLessThan(1.5);
+  }
+});
+
+test("where the audio-thread analysis can't load, the page analyses the sound instead", async ({ page }) => {
+  await page.addInitScript(() => {
+    AudioWorklet.prototype.addModule = () => Promise.reject(new Error('not here'));
+  });
+  await openWithMetronome(page);
+  await page.getByRole('button', { name: 'Microphone' }).click();
+  await expect.poll(async () => (await fred(page)).source).toBe('mic');
+  expect((await fred(page)).analysis).toBe('page');
+  await expect.poll(async () => Math.abs((await fred(page)).bpm - 120), { timeout: 20_000 }).toBeLessThan(1.5);
 });
 
 test('the demo track plays with a credit, and he finds its beat', async ({ page }) => {

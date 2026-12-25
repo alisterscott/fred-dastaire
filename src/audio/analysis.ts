@@ -1,0 +1,116 @@
+/**
+ * What the beat tracker needs from the sound, worked out from every sample: how
+ * sharp the attacks are (onset strength), how loud it is (level), and its power
+ * (for the Auto style). Runs on the audio thread (see soundWorklet.ts), which
+ * keeps going when the page is busy, so no beat is missed; each result carries
+ * the audio-clock time it describes.
+ */
+
+import { OnsetDetector } from './onset';
+import { ByteSpectrum } from './spectrum';
+
+/** FFT size, as the AnalyserNode used before (2048: ~43 ms at 48 kHz). */
+export const FFT_SIZE = 2048;
+/** Samples between analyses (~16 ms at 48 kHz, like one look per screen refresh). A multiple of the 128-sample render quantum. */
+export const HOP = 768;
+/** Bins used for the level (bass to ~6 kHz at 48 kHz; higher bins are mostly empty). */
+export const LEVEL_BINS = 256;
+
+export interface SoundFrame {
+  /** Audio-clock time (s) of the middle of the sound analysed. */
+  time: number;
+  /** Onset strength, roughly 0..1. */
+  onset: number;
+  /** Level, 0..255 (average of the lower spectrum). */
+  level: number;
+  /** Mean square of the samples (power). */
+  power: number;
+}
+
+/**
+ * Analyses waiting for the page. The page takes them each animation frame, but
+ * a hidden page gets no animation frames while the audio thread carries on, so
+ * only the most recent are kept: the tempo tracker only looks back 8 s anyway.
+ */
+export class FrameQueue {
+  private frames: SoundFrame[] = [];
+
+  constructor(private readonly keepSec = 10) {}
+
+  add(frames: SoundFrame[]): void {
+    this.frames.push(...frames);
+    const latest = this.frames[this.frames.length - 1]?.time ?? 0;
+    let old = 0;
+    while (old < this.frames.length && this.frames[old].time < latest - this.keepSec) old++;
+    if (old) this.frames.splice(0, old);
+  }
+
+  /** Everything waiting, oldest first; the queue is then empty. */
+  take(): SoundFrame[] {
+    const frames = this.frames;
+    this.frames = [];
+    return frames;
+  }
+
+  get length(): number {
+    return this.frames.length;
+  }
+}
+
+/** Average of the first `bins` spectrum bins (0..255): the input level right now. */
+export function bandLevel(spectrum: ArrayLike<number>, bins: number): number {
+  const n = Math.min(bins, spectrum.length);
+  let sum = 0;
+  for (let i = 0; i < n; i++) sum += spectrum[i];
+  return n > 0 ? sum / n : 0;
+}
+
+export class SoundAnalyser {
+  private readonly spectrum = new ByteSpectrum(FFT_SIZE);
+  private readonly bins = new Uint8Array(LEVEL_BINS);
+  private readonly onsets = new OnsetDetector();
+  /** The last FFT_SIZE samples, oldest first (a ring buffer, unrolled for each analysis). */
+  private readonly ring = new Float32Array(FFT_SIZE);
+  private readonly window = new Float32Array(FFT_SIZE);
+  private written = 0;
+  private sinceLast = 0;
+
+  constructor(readonly sampleRate: number) {}
+
+  /**
+   * Take the next block of samples (mono), the first of which is sample number
+   * `startFrame` of the audio clock. Returns an analysis for every HOP samples.
+   */
+  push(samples: Float32Array, startFrame: number): SoundFrame[] {
+    const frames: SoundFrame[] = [];
+    for (let i = 0; i < samples.length; i++) {
+      this.ring[this.written % FFT_SIZE] = samples[i];
+      this.written++;
+      this.sinceLast++;
+      if (this.sinceLast >= HOP && this.written >= FFT_SIZE) {
+        this.sinceLast = 0;
+        frames.push(this.analyse((startFrame + i + 1 - FFT_SIZE / 2) / this.sampleRate));
+      }
+    }
+    return frames;
+  }
+
+  /** Forget the sound so far (a new source starts). */
+  reset(): void {
+    this.onsets.reset();
+    this.written = 0;
+    this.sinceLast = 0;
+  }
+
+  private analyse(time: number): SoundFrame {
+    const start = this.written % FFT_SIZE;
+    let power = 0;
+    for (let i = 0; i < FFT_SIZE; i++) {
+      const v = this.ring[(start + i) % FFT_SIZE];
+      this.window[i] = v;
+      power += v * v;
+    }
+    const spectrum = this.spectrum.compute(this.window, LEVEL_BINS, this.bins);
+    return { time, onset: this.onsets.push(spectrum), level: bandLevel(spectrum, LEVEL_BINS), power: power / FFT_SIZE };
+  }
+}

@@ -4,7 +4,7 @@
   "extends": "./tsconfig.json",
   "compilerOptions": {
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
-    "types": ["node"]
+    "types": ["node", "vite/client"] // vite/client: the browser tests import the app's types, which use Vite imports
   },
   "include": ["e2e", "scripts", "playwright.config.ts", "vite.config.ts", "src/build.d.ts", "src/capture.d.ts"]
 }

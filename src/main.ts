@@ -512,6 +512,8 @@ function snapshot() {
     drive: clock?.drive ?? 0,
     confidence: engine?.lastEstimate?.confidence ?? 0,
     source: engine?.source?.kind ?? null,
+    /** Where the sound is analysed: 'audio thread' (the worklet) or 'page' (fallback). */
+    analysis: engine?.analysis ?? null,
     /** Beat phase (0..1) as the dancer shows it, and the source's playback position, read together. */
     phase: pos - Math.floor(pos),
     mediaTime: engine?.source?.mediaTime?.() ?? null,
