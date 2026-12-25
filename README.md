@@ -42,7 +42,9 @@ audio source ─► AnalyserNode ─► OnsetDetector ─► TempoTracker ─►
 | [src/sync/choreo.ts](src/sync/choreo.ts) | Maps beat position to clip time: Loop, Ping-pong, Rock |
 | [src/sync/autoStyle.ts](src/sync/autoStyle.ts) | Auto style: measures loudness against the song's loud parts, and switches between Ping-pong and Rock on bar lines |
 | [src/sync/shuffle.ts](src/sync/shuffle.ts) | When to cut to another clip (on bar lines) and which one (never the same twice) |
-| [src/video/frames.ts](src/video/frames.ts) | Decodes a clip into memory once, because `<video>` can't play backwards or seek every frame |
+| [src/video/frames.ts](src/video/frames.ts) | Decodes a clip into memory once, because `<video>` can't play backwards or seek every frame. Downloads it first, then decodes with WebCodecs, or a `<video>` element where WebCodecs isn't available |
+| [src/video/webcodecs.ts](src/video/webcodecs.ts) | Decodes an MP4 with WebCodecs: several times faster than seeking a `<video>`, and unaffected by iPhone Low Power or Low Data Mode, which won't load a video until it's tapped |
+| [src/video/mp4.ts](src/video/mp4.ts) | A small MP4 reader: finds the H.264 frames for WebCodecs |
 | [src/clips/library.ts](src/clips/library.ts) | The clip list: decodes clips, keeps only the current and next in memory, skips clips that fail to load |
 | [src/ui/fullscreen.ts](src/ui/fullscreen.ts) | Full-screen mode |
 | [src/main.ts](src/main.ts) | Wires it all to the page. `fred.snapshot()` in the console (and the tests) shows the app's state |

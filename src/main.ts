@@ -139,8 +139,11 @@ function disconnect(message = '') {
 
 ui.srcMic.addEventListener('click', () => connect(openMic, ui.srcMic));
 ui.srcTab.addEventListener('click', () => connect(openTabAudio, ui.srcTab));
-// Phones (and some browsers) can't share tab audio: say so up front instead of failing on a tap.
-if (!navigator.mediaDevices?.getDisplayMedia) {
+// Phones and tablets can't share tab audio (iPhone Safari has getDisplayMedia, but not for audio),
+// nor can some browsers: say so up front instead of failing on a tap. A touch screen with no
+// mouse or trackpad means a phone or tablet.
+const touchOnly = !matchMedia('(any-pointer: fine)').matches;
+if (!navigator.mediaDevices?.getDisplayMedia || touchOnly) {
   ui.srcTab.disabled = true;
   ui.tabHint.hidden = false;
 }
@@ -350,6 +353,8 @@ function snapshot() {
     clip: current?.id ?? null,
     planned: library.planned?.id ?? null,
     frameCount: current?.frames?.frames.length ?? 0,
+    /** How the clip on screen was decoded: 'webcodecs' or 'video'. */
+    decodedVia: current?.frames?.via ?? null,
     frame: shownFrame,
     clipTime,
     timing: current ? timingOf(current) : null,
@@ -366,7 +371,23 @@ function snapshot() {
   };
 }
 export type FredState = ReturnType<typeof snapshot>;
-(window as unknown as { fred: { snapshot: typeof snapshot } }).fred = { snapshot };
+
+/** Tiny 16×12 greyscale thumbnails of frames of the clip on screen: lets tests compare decoders. */
+function thumbnails(indexes: number[]): number[][] {
+  const set = library.current?.frames;
+  if (!set) return [];
+  const c = document.createElement('canvas');
+  c.width = 16;
+  c.height = 12;
+  const x = c.getContext('2d', { willReadFrequently: true })!;
+  return indexes.map((i) => {
+    x.drawImage(set.frames[i], 0, 0, 16, 12);
+    const rgba = x.getImageData(0, 0, 16, 12).data;
+    return Array.from({ length: 16 * 12 }, (_, k) => rgba[k * 4]);
+  });
+}
+export type FredDebug = { snapshot: typeof snapshot; thumbnails: typeof thumbnails };
+(window as unknown as { fred: FredDebug }).fred = { snapshot, thumbnails };
 
 // ---------- start ----------
 
