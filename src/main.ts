@@ -28,7 +28,7 @@ import { initShare } from './ui/share';
 import { saveSettings, startingSettings, toLink, type Settings } from './ui/settings';
 import { initVersion } from './ui/version';
 import { initWakeLock } from './ui/wakeLock';
-import { drawFrameAt, extractFirstPlayable } from './video/frames';
+import { decodeWidth, drawFrameAt, extractFirstPlayable } from './video/frames';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -90,14 +90,14 @@ ui.shuffleBars.value = String(initial.bars);
 ui.offset.value = String(initial.offsetMs);
 ui.offsetOut.textContent = `${initial.offsetMs} ms`;
 
-/**
- * Frame width to decode at. Every frame is held uncompressed (width × height × 4
- * bytes), so devices reporting little memory get smaller frames.
- */
-const DECODE_WIDTH = ((navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 8) <= 4 ? 360 : 480;
+const deviceMemory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory;
 
 let engine: AudioEngine | null = null;
-const library = new ClipLibrary((srcs, onProgress) => extractFirstPlayable(srcs, { onProgress, maxWidth: DECODE_WIDTH }));
+// The width is read as each clip starts decoding: after switching to "Fill the screen",
+// clips decode sharper from the next one on.
+const library = new ClipLibrary((srcs, onProgress) =>
+  extractFirstPlayable(srcs, { onProgress, maxWidth: decodeWidth({ deviceMemory, fillTheScreen: chorus.grid === 'fill' }) }),
+);
 const schedule = new ShuffleSchedule(parseInt(ui.shuffleBars.value, 10));
 /** The style picked in the menu, and the mode it resolves to on screen (Auto picks one as it goes). */
 let style = initial.style as Style;
@@ -503,6 +503,8 @@ function snapshot() {
     clip: current?.id ?? null,
     planned: library.planned?.id ?? null,
     frameCount: current?.frames?.frames.length ?? 0,
+    /** Size the clip on screen was decoded at. */
+    frameSize: current?.frames ? { width: current.frames.width, height: current.frames.height } : null,
     /** How the clip on screen was decoded: 'webcodecs' or 'video'. */
     decodedVia: current?.frames?.via ?? null,
     frame: shownFrame,

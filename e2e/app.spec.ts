@@ -569,6 +569,25 @@ test('settings are remembered for next time, and the address is always a link to
   expect([s.style, s.chorus.lag, s.chorus.cols]).toEqual(['rock', 1, 3]);
 });
 
+test('"Fill the screen" decodes clips at their full size, for sharper big panels', async ({ page }) => {
+  await page.goto('/?clip=astaire-goddard-duet');
+  await expect.poll(async () => (await fred(page)).frameCount, { timeout: 30_000 }).toBeGreaterThan(0);
+  expect((await fred(page)).frameSize).toEqual({ width: 480, height: 357 }); // one dancer: smaller frames, less memory
+
+  await page.goto('/?clip=astaire-goddard-duet&dancers=fill');
+  await expect.poll(async () => (await fred(page)).frameCount, { timeout: 30_000 }).toBeGreaterThan(0);
+  const s = await fred(page);
+  expect(s.frameSize).toEqual({ width: 640, height: 476 }); // the clip's own size
+  expect(s.canvas).toEqual({ width: 1452, height: 958 }); // 3 × 2 panels of 480 × 476, 6 px apart
+});
+
+test('devices reporting little memory decode smaller frames', async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(Navigator.prototype, 'deviceMemory', { get: () => 2 }));
+  await page.goto('/?clip=astaire-goddard-duet&dancers=fill');
+  await expect.poll(async () => (await fred(page)).frameCount, { timeout: 30_000 }).toBeGreaterThan(0);
+  expect((await fred(page)).frameSize?.width).toBe(360);
+});
+
 test('dragging the sync offset leaves the address alone (Safari refuses rapid rewrites)', async ({ page }) => {
   await page.addInitScript(() => {
     const original = history.replaceState.bind(history);
