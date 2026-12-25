@@ -36,7 +36,7 @@ Your choices (clip, style, dancers, shuffle and the sync offset) are remembered 
 Add `#stats` to the address (e.g. `https://alisterscott.github.io/fred-dastaire/#stats`) to show numbers over the picture; remove it to hide them. They're collected from the moment the page opens, so leave it dancing for half an hour or more and take a screenshot:
 
 - **Session / music**: how long the page has been open, and how long music has been connected. Then the music source and where it's analysed (*audio thread*, or *page* if the worklet couldn't load). The audio's state shows only when something is wrong (e.g. *suspended* after a phone call).
-- **Tempo**: now, and its range over the last 5 minutes (a steady song should stay within a BPM or so). *Beat lost* counts the times the dancer stopped following the music while it was still connected.
+- **Tempo**: now, and its range over the last 5 minutes (a steady song should stay within a BPM or so). The range and the 5-minute averages leave out the first 5 seconds each time the dancer starts following, while the tempo homes in. *Beat lost* counts the times the dancer stopped following the music while it was still connected.
 - **Frames**: frame rate over the last second (60, or 30 in iPhone Low Power Mode), the share of screen refreshes the page missed, and *stalls*: pauses over 100 ms you'd notice. Time with the page hidden isn't counted.
 - **Work**: the page's own time spent on each frame, on average and at most, over the last second.
 - **Memory**: held by decoded clips, and the page's JavaScript memory where the browser reports it (Chrome does; Safari doesn't).

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PERIOD_SEC, RANGE_SEC, SessionStats, duration, statsLines, type StatsReading } from './stats';
+import { PERIOD_SEC, RANGE_SEC, SETTLE_SEC, SessionStats, duration, statsLines, type StatsReading } from './stats';
 
 const quiet: StatsReading = { listening: false, live: false, bpm: 0, clipsMB: 0, clips: 0, heapMB: null };
 const dancing: StatsReading = { listening: true, live: true, bpm: 120, clipsMB: 300, clips: 2, heapMB: null };
@@ -79,6 +79,26 @@ describe('session stats', () => {
     expect(s.live).toBe(false);
   });
 
+  it('leave out the few seconds each time the dancer starts following while the tempo settles', () => {
+    const stats = new SessionStats(0);
+    // Homing in from 141 at the start, and again after losing the beat.
+    const settling = (since: number) => (time: number) => ({ ...dancing, bpm: Math.min(145, 141 + (time - since) / 1000) });
+    let t = run(stats, 0, 60, 50, settling(0));
+    t = run(stats, t, 1, 50, { ...dancing, live: false });
+    t = run(stats, t, 60, 50, settling(t));
+    const s = stats.summary(t);
+    expect(s.bpmRange).toEqual([145, 145]);
+    expect(Math.round(s.periods[0].bpm * 10) / 10).toBe(145);
+  });
+
+  it('give no range until the tempo has settled', () => {
+    const stats = new SessionStats(0);
+    let t = run(stats, 0, SETTLE_SEC - 1, 50, dancing);
+    expect(stats.summary(t).bpmRange).toBeNull();
+    t = run(stats, t, 2, 50, dancing);
+    expect(stats.summary(t).bpmRange).toEqual([120, 120]);
+  });
+
   it('keep a record every few minutes, for slow trends', () => {
     const stats = new SessionStats(0);
     let t = run(stats, 0, PERIOD_SEC, 1000 / 60, { ...dancing, clipsMB: 300 });
@@ -110,9 +130,9 @@ describe('the overlay', () => {
 
   it('puts the numbers in a few short lines', () => {
     const stats = new SessionStats(0);
-    const t = run(stats, 0, 3, 1000 / 60, { ...dancing, heapMB: 80 });
+    const t = run(stats, 0, 6, 1000 / 60, { ...dancing, heapMB: 80 });
     const lines = statsLines(stats.summary(t), 'demo, audio thread');
-    expect(lines[0]).toBe('Session 0:03 · music 0:03 · demo, audio thread');
+    expect(lines[0]).toBe('Session 0:06 · music 0:06 · demo, audio thread');
     expect(lines[1]).toBe('Tempo 120.0 · range 120.0–120.0 · beat lost 0×');
     expect(lines[2]).toBe('Frames 60 fps · dropped 0.0% · stalls 0');
     expect(lines[4]).toBe('Memory: clips 300 MB (2) · page 80 MB');
