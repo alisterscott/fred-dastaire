@@ -216,7 +216,13 @@ function frame() {
 
 async function start() {
   await loadClipList();
-  if (clips.length) selectClip(clips[0].id);
+  // ?clip=<id> picks a clip (used by the tests, and handy for sharing a link).
+  const wanted = new URLSearchParams(location.search).get('clip');
+  const first = clips.find((c) => c.id === wanted) ?? clips[0];
+  if (first) {
+    ui.clip.value = first.id;
+    selectClip(first.id);
+  }
   requestAnimationFrame(frame);
 }
 

@@ -25,7 +25,7 @@ async function waitForClip(page: Page) {
 test('loads the page and decodes the default clip', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
-  await page.goto('/');
+  await page.goto('/?clip=metronome');
   await expect(page.getByRole('heading', { name: "Fred D'Astaire" })).toBeVisible();
   await waitForClip(page);
   // 8 s at 24 fps.
@@ -35,7 +35,7 @@ test('loads the page and decodes the default clip', async ({ page }) => {
 });
 
 test('without music the dancer stands still', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/?clip=metronome');
   await waitForClip(page);
   const before = await fred(page);
   await page.waitForTimeout(1000);
@@ -46,7 +46,7 @@ test('without music the dancer stands still', async ({ page }) => {
 });
 
 test('locks on to 120 BPM from the microphone and dances', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/?clip=metronome');
   await waitForClip(page);
   await page.getByRole('button', { name: 'Microphone' }).click();
 
@@ -78,7 +78,7 @@ test('locks on to 120 BPM from the microphone and dances', async ({ page }) => {
 });
 
 test('follows an audio file at 100 BPM', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/?clip=metronome');
   await waitForClip(page);
   await page.locator('#src-file').setInputFiles(fileURLToPath(new URL('./fixtures/click-100.wav', import.meta.url)));
   await expect.poll(async () => (await fred(page)).source).toBe('file');
@@ -88,7 +88,7 @@ test('follows an audio file at 100 BPM', async ({ page }) => {
 });
 
 test('beats land on the music\'s beats, not just at the right speed', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/?clip=metronome');
   await waitForClip(page);
   // The 100 BPM file has a kick exactly at 0 s, 0.6 s, 1.2 s, ...
   await page.locator('#src-file').setInputFiles(fileURLToPath(new URL('./fixtures/click-100.wav', import.meta.url)));
@@ -111,7 +111,7 @@ test('beats land on the music\'s beats, not just at the right speed', async ({ p
 });
 
 test('stop button disconnects the music and the dancer eases to a halt', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/?clip=metronome');
   await waitForClip(page);
   await page.getByRole('button', { name: 'Microphone' }).click();
   await expect.poll(async () => (await fred(page)).drive, { timeout: 20_000 }).toBeGreaterThan(0.9);
@@ -123,12 +123,21 @@ test('stop button disconnects the music and the dancer eases to a halt', async (
 test('falls back to the next format when a clip will not open', async ({ page }) => {
   // Make the WebM fail, as it does in browsers without WebM support.
   await page.route('**/metronome.webm', (route) => route.fulfill({ status: 200, contentType: 'video/webm', body: 'not a video' }));
-  await page.goto('/');
+  await page.goto('/?clip=metronome');
   await waitForClip(page);
 });
 
-test('style can be switched', async ({ page }) => {
+test('ships the Fred Astaire clips, silent, with the duet as default', async ({ page }) => {
   await page.goto('/');
+  await expect(page.locator('#clip')).toHaveValue('duet');
+  await expect.poll(async () => (await fred(page)).frameCount, { timeout: 20_000 }).toBeGreaterThanOrEqual(239); // ~10 s at 24 fps
+  await expect(page.locator('#credit')).toContainText('Second Chorus');
+  await page.locator('#clip').selectOption('solo');
+  await expect.poll(async () => (await page.evaluate(() => (window as unknown as { fred: { timing: { bpm: number } } }).fred.timing.bpm)), { timeout: 20_000 }).toBe(119.6);
+});
+
+test('style can be switched', async ({ page }) => {
+  await page.goto('/?clip=metronome');
   await page.getByLabel('Style').selectOption('rock');
   expect((await fred(page)).mode).toBe('rock');
 });

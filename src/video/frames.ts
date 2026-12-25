@@ -22,7 +22,8 @@ export interface ExtractOptions {
   onProgress?: (fraction: number) => void;
 }
 
-const DEFAULTS: ExtractOptions = { fps: 24, maxWidth: 640, maxDuration: 20 };
+// 480 px wide keeps a 10 s clip to ~165 MB of decoded frames.
+const DEFAULTS: ExtractOptions = { fps: 24, maxWidth: 480, maxDuration: 20 };
 
 export async function extractFrames(src: string, opts: Partial<ExtractOptions> = {}): Promise<FrameSet> {
   const o = { ...DEFAULTS, ...opts };

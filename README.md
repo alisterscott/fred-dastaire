@@ -42,7 +42,16 @@ The key idea is that one music beat always advances the clip by one beat of the 
    ```sh
    scripts/make-clip.sh source-video/film.mp4 00:41:10 12 my-dance
    ```
-3. Add an entry to `public/clips/clips.json` with its `bpm` and `firstBeat`. Fine-tune them in the app with a track at a known tempo.
+   This writes a WebM and an MP4 copy, for browsers that can't open WebM.
+3. Measure the dancer's tempo and first beat from the film's own soundtrack, using the same beat detector as the app:
+   ```sh
+   npm run clip-tempo -- source-video/film.mp4 00:41:10 12
+   # {"bpm":100,"firstBeat":0.381,"confidence":0.44}
+   ```
+   Try a few neighbouring start times. If the tempo drifts, the band is speeding up, and a shorter clip will sync more tightly.
+4. Add an entry to `public/clips/clips.json` with that `bpm` and `firstBeat`. Fine-tune them in the app if needed. Link to a specific clip with `?clip=<id>`.
+
+The current clips come from *Second Chorus* (1940), downloaded from the [Internet Archive](https://archive.org/details/second-chorus-1940_202501): the Astaire–Goddard duet (from 995 s, 100 BPM) and Astaire's solo with the orchestra (from 4850 s, about 120 BPM and speeding up). Each is cut from a single unbroken camera take, so scrubbing never jumps across a cut.
 
 The placeholder **Metronome** clip (a ball that lands on every beat at 120 BPM) comes from `npm run fixtures`. It's useful for checking sync by eye.
 
