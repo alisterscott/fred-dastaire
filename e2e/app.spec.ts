@@ -569,6 +569,29 @@ test('settings are remembered for next time, and the address is always a link to
   expect([s.style, s.chorus.lag, s.chorus.cols]).toEqual(['rock', 1, 3]);
 });
 
+test('dragging the sync offset leaves the address alone (Safari refuses rapid rewrites)', async ({ page }) => {
+  await page.addInitScript(() => {
+    const original = history.replaceState.bind(history);
+    (window as unknown as { rewrites: number }).rewrites = 0;
+    history.replaceState = (...args: Parameters<History['replaceState']>) => {
+      (window as unknown as { rewrites: number }).rewrites++;
+      return original(...args);
+    };
+  });
+  await page.goto('/?clip=metronome&style=rock');
+  await expect.poll(async () => (await fred(page)).clip).toBe('metronome');
+  const before = await page.evaluate(() => (window as unknown as { rewrites: number }).rewrites);
+  await page.evaluate(() => {
+    const slider = document.getElementById('offset') as HTMLInputElement;
+    for (let i = 0; i < 300; i++) {
+      slider.value = String((i % 60) * 10 - 300);
+      slider.dispatchEvent(new Event('input'));
+    }
+  });
+  expect(await page.evaluate(() => (window as unknown as { rewrites: number }).rewrites)).toBe(before);
+  expect(page.url()).toMatch(/\?clip=metronome&style=rock$/);
+});
+
 test('a link opens exactly the set-up it was made from, whatever was remembered', async ({ page }) => {
   await page.goto('/?clip=metronome&style=loop');
   await page.getByLabel('Dancers').selectOption('3 in step'); // remembered...

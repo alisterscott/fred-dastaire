@@ -97,6 +97,7 @@ async function playThroughPage(ctx: AudioContext, kind: SourceKind, url: string,
   const stop = () => {
     el.pause();
     el.removeAttribute('src');
+    el.load(); // let go of the download and the decoder
     node.disconnect();
     cleanup();
   };

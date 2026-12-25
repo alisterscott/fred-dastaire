@@ -24,6 +24,7 @@ import {
 import { clipBeatCount, clipTimeFor, speedRatio, type Mode } from './sync/choreo';
 import { ShuffleSchedule } from './sync/shuffle';
 import { initFullscreen } from './ui/fullscreen';
+import { initShare } from './ui/share';
 import { saveSettings, startingSettings, toLink, type Settings } from './ui/settings';
 import { initVersion } from './ui/version';
 import { initWakeLock } from './ui/wakeLock';
@@ -414,32 +415,19 @@ function currentSettings(): Settings {
 function remember() {
   const s = currentSettings();
   saveSettings(store, s);
-  history.replaceState(history.state, '', location.pathname + toLink(s) + location.hash);
-}
-
-/** Share a link to this set-up: the share sheet on phones, the clipboard on computers. */
-ui.share.addEventListener('click', async () => {
-  const url = location.href; // always a link to the current set-up
+  // Only when the link changes: dragging the offset slider (not in links) would otherwise
+  // rewrite it dozens of times a second, and Safari refuses more than 100 times in 10 s.
+  const address = location.pathname + toLink(s) + location.hash;
+  if (address === location.pathname + location.search + location.hash) return;
   try {
-    if (touchOnly && navigator.share) {
-      await navigator.share({ title: document.title, url });
-      return;
-    }
-    await navigator.clipboard.writeText(url);
-    flash(ui.share, 'Link copied');
-  } catch (err) {
-    if ((err as Error).name !== 'AbortError') flash(ui.share, "Couldn't copy: use the address bar");
+    history.replaceState(history.state, '', address);
+  } catch {
+    // Refused for now: the next change tries again.
   }
-});
-
-/** Show a short message on a button, then put its label back. */
-function flash(button: HTMLButtonElement, message: string) {
-  const label = button.dataset.label ?? button.textContent ?? '';
-  button.dataset.label = label;
-  button.textContent = message;
-  clearTimeout(Number(button.dataset.timer));
-  button.dataset.timer = String(setTimeout(() => (button.textContent = label), 2000));
 }
+
+// The address is always a link to the current set-up (see remember), so that's what is shared.
+initShare(ui.share, touchOnly);
 
 initVersion(ui.version);
 
