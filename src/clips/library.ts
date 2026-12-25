@@ -78,7 +78,11 @@ export class ClipLibrary {
   private shuffling = false;
   /** A clip picked by hand that is still decoding: kept even though it isn't current yet. */
   private choosing: Clip | null = null;
+  /** Told how the clip picked by hand is getting on. */
+  private onChooseProgress?: (fraction: number) => void;
   private loading = new Map<Clip, Promise<FrameSet | undefined>>();
+  /** How far each decode has got, so a clip picked while the shuffle is already decoding it shows its progress. */
+  private progress = new Map<Clip, number>();
 
   constructor(
     private decoder: Decoder,
@@ -108,9 +112,12 @@ export class ClipLibrary {
    */
   async choose(clip: Clip, onProgress?: (fraction: number) => void): Promise<boolean> {
     this.choosing = clip;
-    await this.decode(clip, onProgress);
+    this.onChooseProgress = onProgress;
+    if (!clip.frames) onProgress?.(this.progress.get(clip) ?? 0);
+    await this.decode(clip);
     if (this.choosing !== clip) return false; // superseded by a later pick
     this.choosing = null;
+    this.onChooseProgress = undefined;
     if (!clip.frames) return false;
     this.rotation.choose(clip, this.shuffling);
     this.refreshPlan();
@@ -147,13 +154,18 @@ export class ClipLibrary {
     this.rotation.pool = [...this.clips.values()].filter((c) => c.shuffle && !c.failed);
   }
 
-  private decode(clip: Clip, onProgress?: (fraction: number) => void): Promise<FrameSet | undefined> {
+  private decode(clip: Clip): Promise<FrameSet | undefined> {
     if (clip.frames) return Promise.resolve(clip.frames);
     let job = this.loading.get(clip);
     if (!job) {
+      const onProgress = (fraction: number) => {
+        this.progress.set(clip, fraction);
+        if (this.choosing === clip) this.onChooseProgress?.(fraction);
+      };
       job = this.decoder(clip.srcs, onProgress).then(
         (set) => {
           this.loading.delete(clip);
+          this.progress.delete(clip);
           clip.frames = set;
           clip.failures = 0;
           if (clip.failed) {
@@ -165,6 +177,7 @@ export class ClipLibrary {
         },
         (err: Error) => {
           this.loading.delete(clip); // first, so a retry starts a fresh decode
+          this.progress.delete(clip);
           this.fail(clip, err);
           this.prune();
           return undefined;

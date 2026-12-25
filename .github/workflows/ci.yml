@@ -1,8 +1,11 @@
 name: Test and deploy
 
 on:
-  # Test every branch; only main deploys (see the deploy job).
+  # Pull requests are tested (as merged into main); pushes to main are tested again
+  # and deployed (see the deploy job). Branch pushes aren't tested separately, as
+  # their pull request already runs the same tests.
   push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
 

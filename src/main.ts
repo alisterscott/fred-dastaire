@@ -103,6 +103,8 @@ function log<T>(list: T[], entry: T) {
   if (list.length > LOG_LENGTH) list.shift();
 }
 const wakeLock = initWakeLock();
+// "Fill the screen" picks its grid from the screen's shape in full screen.
+const fullscreen = initFullscreen(ui.fullscreen, ui.stage, () => sizeCanvas());
 
 // ---------- status line ----------
 
@@ -205,14 +207,14 @@ function show(clip: Clip) {
 function sizeCanvas(clip: Clip | null = library.current) {
   if (!clip?.frames) return;
   const { width, height } = clip.frames;
-  const screenAspect = fullscreen?.isImmersive() ? window.innerWidth / window.innerHeight : null;
+  const screenAspect = fullscreen.isImmersive() ? window.innerWidth / window.innerHeight : null;
   const nextGrid = gridFor(chorus, screenAspect, width, height);
   if (nextGrid.cols !== grid.cols || nextGrid.rows !== grid.rows) {
     grid = nextGrid;
     mosaic = singles(grid); // a merged layout doesn't carry over to a different grid
   }
   const next = chorusLayout(width, height, grid, mosaic);
-  if (JSON.stringify(next) === JSON.stringify(layout) && canvas.width === next.width) return; // unchanged: keep the picture
+  if (JSON.stringify(next) === JSON.stringify(layout)) return; // unchanged: keep the picture
   layout = next;
   if (canvas.width !== layout.width || canvas.height !== layout.height) {
     canvas.width = layout.width; // (resizing clears the canvas)
@@ -290,12 +292,19 @@ ui.shuffle.addEventListener('change', () => {
   if (ui.shuffle.checked) {
     schedule.restart(beatPosition());
     auto.restart();
+  } else {
+    setMosaic(singles(grid)); // big panels come and go with the cuts: none without them
   }
   library.setShuffling(ui.shuffle.checked);
 });
 ui.shuffleBars.addEventListener('change', () => {
   schedule.barsPerClip = parseInt(ui.shuffleBars.value, 10);
 });
+
+function setMosaic(m: Mosaic) {
+  mosaic = m;
+  sizeCanvas();
+}
 
 /** At each segment boundary, cut to the planned clip if it has finished decoding. */
 function shuffleStep(beatPos: number) {
@@ -327,8 +336,7 @@ setStyle(style);
 ui.chorus.replaceChildren(...CHORUSES.map((c) => new Option(c.label, c.id, c === chorus, c === chorus)));
 ui.chorus.addEventListener('change', () => {
   chorus = CHORUSES.find((c) => c.id === ui.chorus.value) ?? CHORUSES[0];
-  grid = { cols: 0, rows: 0 }; // start afresh with individual panels
-  sizeCanvas();
+  setMosaic(singles(grid)); // start afresh with individual panels (a new grid, if it changes, starts that way too)
 });
 ui.clipBpm.addEventListener('input', () => {
   const v = parseFloat(ui.clipBpm.value);
@@ -344,7 +352,6 @@ ui.offset.addEventListener('input', () => {
   ui.offsetOut.textContent = `${ui.offset.value} ms`;
 });
 
-const fullscreen = initFullscreen(ui.fullscreen, ui.stage, () => sizeCanvas());
 initVersion(ui.version);
 
 // ---------- render loop ----------
