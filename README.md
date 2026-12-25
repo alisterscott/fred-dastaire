@@ -1,1 +1,63 @@
-# fred-dastaire
+# Fred D'Astaire
+
+A web page that plays a vintage dance clip and keeps it in time with whatever music is playing. The clip scrubs forwards and backwards and speeds up or slows down to match the beat.
+
+## Running it locally
+
+```sh
+npm install
+npm run dev        # http://localhost:5173
+```
+
+Pick a music source:
+
+- **Microphone**: hold your laptop near the speakers.
+- **Tab / system audio**: play SoundCloud, YouTube or Spotify in another tab, press the button, choose that tab and turn on *Share tab audio*. This works in Chrome and Edge on desktop. Windows can share all system audio.
+- **Audio file**: plays a local file through the page.
+
+## How it works
+
+```
+audio source ─► AnalyserNode ─► OnsetDetector ─► TempoTracker ─► BeatClock ─► choreography ─► frame on canvas
+  (mic/tab/file)   (spectrum)    (spectral flux)   (BPM + phase)   (smooth beat   (beat → clip     (pre-decoded,
+                                                                   position)      time)            cross-faded)
+```
+
+| File | Role |
+| --- | --- |
+| [src/audio/sources.ts](src/audio/sources.ts) | Mic, tab-audio and file inputs |
+| [src/audio/onset.ts](src/audio/onset.ts) | Turns each spectrum frame into an onset strength, weighted towards the kick drum |
+| [src/sync/tempo.ts](src/sync/tempo.ts) | Finds BPM (autocorrelation) and where the beats fall (comb filter) |
+| [src/sync/beatClock.ts](src/sync/beatClock.ts) | Smooth beat counter that never jumps backwards and eases to a stop in silence |
+| [src/sync/choreo.ts](src/sync/choreo.ts) | Maps beat position to clip time: Loop, Ping-pong, Rock |
+| [src/video/frames.ts](src/video/frames.ts) | Decodes the clip into memory once, because `<video>` can't play backwards or seek every frame |
+| [src/main.ts](src/main.ts) | UI and render loop. Exposes `window.fred` for tests and debugging |
+
+The key idea is that one music beat always advances the clip by one beat of the *dancer's* tempo. A clip's tempo and first beat are set in [public/clips/clips.json](public/clips/clips.json) and can be adjusted live under *Fine-tuning*.
+
+## Adding a clip
+
+1. Download a public-domain film into `source-video/`. Git ignores that folder.
+2. Cut a short, silent clip from it:
+   ```sh
+   scripts/make-clip.sh source-video/film.mp4 00:41:10 12 my-dance
+   ```
+3. Add an entry to `public/clips/clips.json` with its `bpm` and `firstBeat`. Fine-tune them in the app with a track at a known tempo.
+
+The placeholder **Metronome** clip (a ball that lands on every beat at 120 BPM) comes from `npm run fixtures`. It's useful for checking sync by eye.
+
+## Tests
+
+```sh
+npm test           # unit tests (Vitest): tempo, beat clock, choreography, onsets
+npm run test:e2e   # browser tests (Playwright) against the production build
+npm run test:all   # both, plus type-check and build
+```
+
+The end-to-end tests feed generated click tracks (100 and 120 BPM) into Chrome as a fake microphone and as a file. They check that the page finds the tempo, that the dancer's beats line up with the music's beats (within 0.1 beat), and that it stops when the music stops.
+
+## Deploying
+
+The site is fully static. [.github/workflows/ci.yml](.github/workflows/ci.yml) runs all tests on every push and pull request, and deploys `main` to GitHub Pages when they pass. To turn it on, push to GitHub and set **Settings → Pages → Source** to **GitHub Actions**.
+
+Browsers only allow microphone and tab-audio capture on HTTPS or `localhost`, and GitHub Pages provides HTTPS.

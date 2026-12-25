@@ -1,0 +1,8 @@
+node_modules/
+dist/
+test-results/
+playwright-report/
+# Full-length source films are large: keep them out of git, commit only the short cut clip.
+source-video/
+.DS_Store
+e2e/fixtures/*.wav

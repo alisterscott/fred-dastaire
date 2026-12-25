@@ -1,0 +1,10 @@
+[
+  {
+    "id": "metronome",
+    "title": "Metronome (test clip)",
+    "src": ["clips/metronome.webm", "clips/metronome.mp4"],
+    "bpm": 120,
+    "firstBeat": 0,
+    "credit": "Placeholder clip: the ball hits the floor on every beat."
+  }
+]

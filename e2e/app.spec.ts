@@ -1,0 +1,134 @@
+import { expect, test, type Page } from '@playwright/test';
+import { fileURLToPath } from 'node:url';
+
+type Fred = {
+  bpm: number;
+  beat: number;
+  drive: number;
+  source: string | null;
+  frameCount: number;
+  frame: number;
+  clipTime: number;
+  mode: string;
+  confidence: number;
+};
+
+const fred = (page: Page) => page.evaluate(() => {
+  const f = (window as unknown as { fred: Fred }).fred;
+  return { bpm: f.bpm, beat: f.beat, drive: f.drive, source: f.source, frameCount: f.frameCount, frame: f.frame, clipTime: f.clipTime, mode: f.mode, confidence: f.confidence };
+});
+
+async function waitForClip(page: Page) {
+  await expect.poll(async () => (await fred(page)).frameCount, { timeout: 15_000 }).toBeGreaterThan(100);
+}
+
+test('loads the page and decodes the default clip', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: "Fred D'Astaire" })).toBeVisible();
+  await waitForClip(page);
+  // 8 s at 24 fps.
+  expect((await fred(page)).frameCount).toBe(192);
+  await expect(page.locator('#loading')).toBeHidden();
+  expect(errors).toEqual([]);
+});
+
+test('without music the dancer stands still', async ({ page }) => {
+  await page.goto('/');
+  await waitForClip(page);
+  const before = await fred(page);
+  await page.waitForTimeout(1000);
+  const after = await fred(page);
+  expect(after.clipTime).toBe(before.clipTime);
+  await expect(page.locator('#bpm')).toHaveText('--');
+  await expect(page.locator('#status')).toHaveText(/Choose a music source/);
+});
+
+test('locks on to 120 BPM from the microphone and dances', async ({ page }) => {
+  await page.goto('/');
+  await waitForClip(page);
+  await page.getByRole('button', { name: 'Microphone' }).click();
+
+  await expect.poll(async () => (await fred(page)).source).toBe('mic');
+  await expect.poll(async () => (await fred(page)).bpm, { timeout: 20_000 }).toBeGreaterThan(117);
+  const { bpm } = await fred(page);
+  expect(bpm).toBeLessThan(123);
+  await expect(page.locator('#bpm')).toHaveText(/^1(19|20|21)\.\d$/);
+
+  // Clip tempo is also 120, so speed should read ~1.00×.
+  await expect(page.locator('#speed')).toHaveText(/^(0\.9[89]|1\.0[012])×$/);
+
+  // The clip is being scrubbed: beat count rises and frames change.
+  const a = await fred(page);
+  await page.waitForTimeout(1000);
+  const b = await fred(page);
+  expect(b.beat - a.beat).toBeGreaterThan(1.5); // ~2 beats per second
+  expect(b.beat - a.beat).toBeLessThan(2.5);
+  expect(b.frame).not.toBe(a.frame);
+
+  // Gaps between drum hits must not be mistaken for silence.
+  for (let i = 0; i < 5; i++) {
+    await page.waitForTimeout(300);
+    const s = await fred(page);
+    expect(s.confidence).toBeGreaterThan(0.1);
+    expect(s.drive).toBeGreaterThan(0.9);
+  }
+  await expect(page.locator('#level')).not.toHaveJSProperty('value', 0);
+});
+
+test('follows an audio file at 100 BPM', async ({ page }) => {
+  await page.goto('/');
+  await waitForClip(page);
+  await page.locator('#src-file').setInputFiles(fileURLToPath(new URL('./fixtures/click-100.wav', import.meta.url)));
+  await expect.poll(async () => (await fred(page)).source).toBe('file');
+  await expect.poll(async () => (await fred(page)).bpm, { timeout: 20_000 }).toBeGreaterThan(97);
+  expect((await fred(page)).bpm).toBeLessThan(103);
+  await expect(page.locator('#speed')).toHaveText(/^0\.8[2-4]×$/);
+});
+
+test('beats land on the music\'s beats, not just at the right speed', async ({ page }) => {
+  await page.goto('/');
+  await waitForClip(page);
+  // The 100 BPM file has a kick exactly at 0 s, 0.6 s, 1.2 s, ...
+  await page.locator('#src-file').setInputFiles(fileURLToPath(new URL('./fixtures/click-100.wav', import.meta.url)));
+  await expect.poll(async () => (await fred(page)).bpm, { timeout: 20_000 }).toBeGreaterThan(97);
+  await page.waitForTimeout(3000); // let the phase settle
+
+  const errors: number[] = [];
+  for (let i = 0; i < 10; i++) {
+    const { phase, mediaTime } = await page.evaluate(() => (window as unknown as { fred: { sync: { phase: number; mediaTime: number } } }).fred.sync);
+    const truth = ((mediaTime * 100) / 60) % 1;
+    let err = phase - truth;
+    err -= Math.round(err); // wrap to [-0.5, 0.5)
+    errors.push(err);
+    await page.waitForTimeout(170);
+  }
+  const mean = errors.reduce((a, b) => a + b, 0) / errors.length;
+  console.log('phase errors (beats):', errors.map((e) => e.toFixed(3)).join(' '), 'mean', mean.toFixed(3));
+  // Within a tenth of a beat (60 ms at 100 BPM).
+  expect(Math.abs(mean)).toBeLessThan(0.1);
+});
+
+test('stop button disconnects the music and the dancer eases to a halt', async ({ page }) => {
+  await page.goto('/');
+  await waitForClip(page);
+  await page.getByRole('button', { name: 'Microphone' }).click();
+  await expect.poll(async () => (await fred(page)).drive, { timeout: 20_000 }).toBeGreaterThan(0.9);
+  await page.getByRole('button', { name: 'Stop' }).click();
+  await expect.poll(async () => (await fred(page)).drive, { timeout: 10_000 }).toBe(0);
+  await expect(page.locator('#bpm')).toHaveText('--');
+});
+
+test('falls back to the next format when a clip will not open', async ({ page }) => {
+  // Make the WebM fail, as it does in browsers without WebM support.
+  await page.route('**/metronome.webm', (route) => route.fulfill({ status: 200, contentType: 'video/webm', body: 'not a video' }));
+  await page.goto('/');
+  await waitForClip(page);
+});
+
+test('style can be switched', async ({ page }) => {
+  await page.goto('/');
+  await page.getByLabel('Style').selectOption('rock');
+  expect((await fred(page)).mode).toBe('rock');
+});
