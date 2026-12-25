@@ -7,6 +7,20 @@ import { AudioEngine } from './audio/engine';
 import { openFile, openMic, openTabAudio, type AudioSource } from './audio/sources';
 import { ClipLibrary, clipFromEntry, timingOf, type Clip, type ClipEntry } from './clips/library';
 import { AutoStyle, STYLES, type Style } from './sync/autoStyle';
+import {
+  CHORUSES,
+  Canon,
+  chorusLayout,
+  chorusTimes,
+  gridFor,
+  isMerged,
+  nextMosaic,
+  singles,
+  type Chorus,
+  type ChorusLayout,
+  type Grid,
+  type Mosaic,
+} from './sync/chorus';
 import { clipBeatCount, clipTimeFor, speedRatio, type Mode } from './sync/choreo';
 import { ShuffleSchedule } from './sync/shuffle';
 import { initFullscreen } from './ui/fullscreen';
@@ -41,6 +55,7 @@ const ui = {
   shuffleBars: $<HTMLSelectElement>('shuffle-bars'),
   mode: $<HTMLSelectElement>('mode'),
   modeHint: $('mode-hint'),
+  chorus: $<HTMLSelectElement>('chorus'),
   clipBpm: $<HTMLInputElement>('clip-bpm'),
   clipFirstBeat: $<HTMLInputElement>('clip-first-beat'),
   offset: $<HTMLInputElement>('offset'),
@@ -65,13 +80,23 @@ let mode: Mode = 'pingpong';
 const auto = new AutoStyle();
 let offsetSec = 0;
 let shownFrame = -1;
+let chorus: Chorus = CHORUSES[0];
+let grid: Grid = { cols: 1, rows: 1 };
+/** How the grid's panels are grouped: "Fill the screen" merges some into bigger panels at shuffle cuts. */
+let mosaic: Mosaic = singles(grid);
+let lastMerged: Mosaic | null = null;
+let layout: ChorusLayout = chorusLayout(1, 1, grid);
+const canon = new Canon<Clip>();
+/** Each dancer's clip time this frame (the leader's first). */
+let clipTimes: number[] = [];
 let clipTime = 0;
 let customCount = 0;
-/** What was last drawn, so an unchanged frame isn't redrawn 60 times a second. */
-let drawn: { clip: Clip | null; time: number } = { clip: null, time: NaN };
+/** What was last drawn, so an unchanged picture isn't redrawn 60 times a second. */
+let drawn: { clip: Clip | null; times: number[] } = { clip: null, times: [] };
 /** Recent clip switches made by shuffle, and style changes made by Auto: for tests and debugging. */
 const switches: { beat: number; id: string }[] = [];
 const styleChanges: { beat: number; mode: Mode }[] = [];
+const mosaicChanges: { beat: number; merged: boolean }[] = [];
 const LOG_LENGTH = 100;
 function log<T>(list: T[], entry: T) {
   list.push(entry);
@@ -166,14 +191,38 @@ library.onError = (clip, err, byHand) => {
 /** Put a decoded clip on screen and show its settings. */
 function show(clip: Clip) {
   if (!clip.frames) return;
-  canvas.width = clip.frames.width;
-  canvas.height = clip.frames.height;
-  drawn = { clip: null, time: NaN }; // resizing cleared the canvas
+  sizeCanvas(clip);
   ui.clip.value = clip.id;
   ui.clipBpm.value = String(clip.bpm);
   ui.clipFirstBeat.value = String(clip.firstBeat);
   ui.credit.innerHTML = clip.credit;
 }
+
+/**
+ * Size the canvas for the clip and the dancers. "Fill the screen" picks its grid
+ * from the screen's shape in full screen, so this runs again on resize or rotation.
+ */
+function sizeCanvas(clip: Clip | null = library.current) {
+  if (!clip?.frames) return;
+  const { width, height } = clip.frames;
+  const screenAspect = fullscreen?.isImmersive() ? window.innerWidth / window.innerHeight : null;
+  const nextGrid = gridFor(chorus, screenAspect, width, height);
+  if (nextGrid.cols !== grid.cols || nextGrid.rows !== grid.rows) {
+    grid = nextGrid;
+    mosaic = singles(grid); // a merged layout doesn't carry over to a different grid
+  }
+  const next = chorusLayout(width, height, grid, mosaic);
+  if (JSON.stringify(next) === JSON.stringify(layout) && canvas.width === next.width) return; // unchanged: keep the picture
+  layout = next;
+  if (canvas.width !== layout.width || canvas.height !== layout.height) {
+    canvas.width = layout.width; // (resizing clears the canvas)
+    canvas.height = layout.height;
+  } else {
+    g.clearRect(0, 0, canvas.width, canvas.height); // a new mosaic: clear the old panels' edges from the gaps
+  }
+  drawn = { clip: null, times: [] };
+}
+window.addEventListener('resize', () => sizeCanvas());
 
 /** Pick a clip by hand: decode it (with a progress overlay) and start it from its first beat. */
 async function choose(clip: Clip) {
@@ -254,7 +303,12 @@ function shuffleStep(beatPos: number) {
   const next = library.advance();
   auto.restart(); // a new segment starts its clip (or the same one, if the next isn't ready) from its first beat
   if (next) {
-    show(next);
+    if (chorus.grid === 'fill') {
+      mosaic = nextMosaic(grid, mosaic, lastMerged); // alternate between individual and merged panels
+      if (isMerged(mosaic)) lastMerged = mosaic;
+      log(mosaicChanges, { beat: schedule.segmentStart, merged: isMerged(mosaic) });
+    }
+    show(next); // lays out the new mosaic too
     log(switches, { beat: schedule.segmentStart, id: next.id });
   }
 }
@@ -270,6 +324,12 @@ function setStyle(s: Style) {
 ui.mode.replaceChildren(...STYLES.map((s) => new Option(s.label, s.id, s.id === style, s.id === style)));
 ui.mode.addEventListener('change', () => setStyle(ui.mode.value as Style));
 setStyle(style);
+ui.chorus.replaceChildren(...CHORUSES.map((c) => new Option(c.label, c.id, c === chorus, c === chorus)));
+ui.chorus.addEventListener('change', () => {
+  chorus = CHORUSES.find((c) => c.id === ui.chorus.value) ?? CHORUSES[0];
+  grid = { cols: 0, rows: 0 }; // start afresh with individual panels
+  sizeCanvas();
+});
 ui.clipBpm.addEventListener('input', () => {
   const v = parseFloat(ui.clipBpm.value);
   if (library.current && v >= 40 && v <= 240) library.current.bpm = v;
@@ -284,7 +344,7 @@ ui.offset.addEventListener('input', () => {
   ui.offsetOut.textContent = `${ui.offset.value} ms`;
 });
 
-initFullscreen(ui.fullscreen, ui.stage);
+const fullscreen = initFullscreen(ui.fullscreen, ui.stage, () => sizeCanvas());
 initVersion(ui.version);
 
 // ---------- render loop ----------
@@ -314,10 +374,16 @@ function frame() {
 
   shuffleStep(beatPos);
   if (current?.frames) {
-    clipTime = clipTimeFor(styledBeat(schedule.localBeat(beatPos), timingOf(current)), timingOf(current), mode);
-    if (current !== drawn.clip || clipTime !== drawn.time) {
-      shownFrame = drawFrameAt(g, current.frames, clipTime);
-      drawn = { clip: current, time: clipTime };
+    const timing = timingOf(current);
+    clipTime = clipTimeFor(styledBeat(schedule.localBeat(beatPos), timing), timing, mode);
+    canon.push(beatPos, current, clipTime);
+    clipTimes = chorusTimes(layout.tiles.length, chorus.lag, beatPos, current, clipTime, canon, timing.firstBeat);
+    if (current !== drawn.clip || clipTimes.some((t, k) => t !== drawn.times[k])) {
+      const frames = current.frames;
+      const areas = layout.tiles.map((t) => ({ sx: layout.sx, sw: layout.sw, ...t }));
+      shownFrame = drawFrameAt(g, frames, clipTimes[0], areas[0]);
+      for (let k = 1; k < areas.length; k++) drawFrameAt(g, frames, clipTimes[k], areas[k]);
+      drawn = { clip: current, times: clipTimes };
     }
   }
 
@@ -358,6 +424,13 @@ function snapshot() {
     frame: shownFrame,
     clipTime,
     timing: current ? timingOf(current) : null,
+    chorus: { cols: grid.cols, rows: grid.rows, lag: chorus.lag },
+    /** The panels: top-left cell and size (2 = a merged 2 × 2 block), in reading order. */
+    mosaic: mosaic.map((p) => ({ ...p })),
+    mosaicChanges: mosaicChanges.slice(),
+    /** Each dancer's clip time, the leader's first. */
+    clipTimes: clipTimes.slice(),
+    canvas: { width: canvas.width, height: canvas.height },
     style,
     mode,
     /** How far the music is below its loud parts (Auto rocks when this is high). */
