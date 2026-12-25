@@ -153,11 +153,10 @@ export class AudioEngine {
         });
       }
 
-      // A gap between songs: start the next one afresh, rather than holding on to this one's tempo.
+      // A gap between songs: start the next one afresh, rather than holding on to this one's tempo. The tracker is
+      // kept empty until the music comes back, so the new song isn't judged on its first second padded out with silence.
       this.silentSince = silenceSince(this.silentSince, this.level, now);
-      if (this.silentSince !== null && now - this.silentSince >= NEW_SONG_SILENCE && this.tempo.historySec > 0) {
-        this.tempo.reset();
-      }
+      if (this.silentSince !== null && now - this.silentSince >= NEW_SONG_SILENCE) this.tempo.reset();
 
       if (now - this.lastEstimateAt >= ESTIMATE_INTERVAL) {
         this.lastEstimateAt = now;

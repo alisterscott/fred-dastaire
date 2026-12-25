@@ -137,17 +137,18 @@ export class TempoTracker {
     let bestScore = -Infinity;
     let freeLag = -1;
     let freeScore = -Infinity;
+    /** Periodicity at (about) lag l, for the check at twice a candidate's period. */
+    const near = (l: number) => (harmonics && l + 1 <= lastLag ? Math.max(ac[l - 1], ac[l], ac[l + 1]) : 0);
+    const { continuityOctaves: width, continuityFloor: floor } = this.opts;
     for (let lag = minLag; lag <= maxLag; lag++) {
       // Only consider local peaks.
       if (!(ac[lag] >= ac[lag - 1] && ac[lag] >= ac[lag + 1])) continue;
       const octaves = Math.log2(lag / prefLag) / this.opts.preferenceOctaves;
-      const near = (l: number) => (harmonics && l + 1 <= lastLag ? Math.max(ac[l - 1], ac[l], ac[l + 1]) : 0);
       let score = (ac[lag] + this.opts.harmonicWeight * near(2 * lag)) * Math.exp(-0.5 * octaves * octaves);
       if (score > freeScore) {
         freeScore = score;
         freeLag = lag;
       }
-      const { continuityOctaves: width, continuityFloor: floor } = this.opts;
       if (width > 0 && this.lastPeriod !== null) {
         const away = Math.log2(lag / this.lastPeriod) / width;
         score *= floor + (1 - floor) * Math.exp(-0.5 * away * away);

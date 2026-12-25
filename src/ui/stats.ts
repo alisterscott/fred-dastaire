@@ -64,6 +64,9 @@ const STALL_MS = 100;
 const PAUSE_MS = 1000;
 /** How far back the tempo range looks. */
 export const RANGE_SEC = 300;
+/** Seconds after the dancer starts following a tempo (or picks the beat up again) while it settles, left out of the tempo
+ *  range and averages: the clock takes a few seconds to home in (141 to 145 BPM on the demo track). */
+export const SETTLE_SEC = 5;
 const MAX_PERIODS = 24;
 
 interface PeriodTally {
@@ -80,6 +83,7 @@ export class SessionStats {
   private last: number;
   private listeningMs = 0;
   private wasLive = false;
+  private liveSince = 0;
   private beatLost = 0;
   private frames = 0;
   private dropped = 0;
@@ -92,7 +96,7 @@ export class SessionStats {
   private fps = 0;
   private workMs = 0;
   private maxWorkMs = 0;
-  /** One tempo per second while live, for the range. */
+  /** One tempo per second while following one (once settled), for the range. */
   private tempos: { t: number; bpm: number }[] = [];
   private periods: PeriodTally[] = [tally()];
   /** The index of the oldest period kept (older ones are dropped after MAX_PERIODS). */
@@ -126,8 +130,10 @@ export class SessionStats {
 
     // The beat is lost when the dancer stops following a tempo while there's still music.
     if (this.wasLive && !r.live && r.listening) this.beatLost++;
+    if (r.live && !this.wasLive) this.liveSince = now;
     this.wasLive = r.live;
-    if (r.live) {
+    const settled = r.live && now - this.liveSince >= SETTLE_SEC * 1000;
+    if (settled) {
       const lastTempo = this.tempos.at(-1);
       if (!lastTempo || now - lastTempo.t >= 1000) this.tempos.push({ t: now, bpm: r.bpm });
       while (this.tempos[0].t < now - RANGE_SEC * 1000) this.tempos.shift();
@@ -145,7 +151,7 @@ export class SessionStats {
       p.frames++;
     }
     p.clipsMB = Math.max(p.clipsMB, r.clipsMB);
-    if (r.live) {
+    if (settled) {
       p.bpmSum += r.bpm;
       p.bpmCount++;
     }
