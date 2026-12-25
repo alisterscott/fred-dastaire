@@ -4,7 +4,7 @@
  */
 
 import { AudioEngine } from './audio/engine';
-import { openFile, openMic, openTabAudio, type AudioSource } from './audio/sources';
+import { DEMO_TRACK, openDemo, openFile, openMic, openTabAudio, type AudioSource } from './audio/sources';
 import { ClipLibrary, clipFromEntry, timingOf, type Clip, type ClipEntry } from './clips/library';
 import { AutoStyle, STYLES, type Style } from './sync/autoStyle';
 import {
@@ -42,6 +42,8 @@ const ui = {
   loading: $('loading'),
   loadingPct: $('loading-pct'),
   sourceLabel: $('source-label'),
+  sourceCredit: $('source-credit'),
+  srcDemo: $<HTMLButtonElement>('src-demo'),
   srcMic: $<HTMLButtonElement>('src-mic'),
   srcTab: $<HTMLButtonElement>('src-tab'),
   tabHint: $('tab-hint'),
@@ -114,7 +116,7 @@ const fullscreen = initFullscreen(ui.fullscreen, ui.stage, () => sizeCanvas());
  */
 type StatusKind = 'none' | 'hint' | 'error';
 let statusKind: StatusKind = 'none';
-const HINT_IDLE = 'Choose a music source below to start the dancing.';
+const HINT_IDLE = 'Press Demo track, or choose a music source below, to start the dancing.';
 const HINT_LISTENING = 'Listening for the beat…';
 
 function setStatus(text: string, kind: StatusKind = text ? 'error' : 'none') {
@@ -145,8 +147,9 @@ async function connect(open: (ctx: AudioContext) => Promise<AudioSource>, button
       if (engine?.source === src) disconnect('The music source stopped.');
     };
     ui.sourceLabel.textContent = `Listening to: ${src.label}`;
+    showCredit(src.kind === 'demo' ? DEMO_TRACK.credit : '');
     ui.srcStop.disabled = false;
-    for (const b of [ui.srcMic, ui.srcTab]) b.setAttribute('aria-pressed', String(b === button));
+    for (const b of sourceButtons) b.setAttribute('aria-pressed', String(b === button));
     wakeLock.set(true);
     setStatus(HINT_LISTENING, 'hint');
   } catch (err) {
@@ -160,10 +163,21 @@ function disconnect(message = '') {
   wakeLock.set(false);
   ui.srcStop.disabled = true;
   ui.sourceLabel.textContent = 'No music connected.';
-  for (const b of [ui.srcMic, ui.srcTab]) b.setAttribute('aria-pressed', 'false');
+  showCredit('');
+  for (const b of sourceButtons) b.setAttribute('aria-pressed', 'false');
   setStatus(message);
 }
 
+/** Buttons that stay lit while their source is playing. */
+const sourceButtons = [ui.srcDemo, ui.srcMic, ui.srcTab];
+
+/** Credit the music playing, when its licence asks for it (trusted HTML, from the code). */
+function showCredit(html: string) {
+  ui.sourceCredit.innerHTML = html;
+  ui.sourceCredit.hidden = !html;
+}
+
+ui.srcDemo.addEventListener('click', () => connect(openDemo, ui.srcDemo));
 ui.srcMic.addEventListener('click', () => connect(openMic, ui.srcMic));
 ui.srcTab.addEventListener('click', () => connect(openTabAudio, ui.srcTab));
 // Phones and tablets can't share tab audio (iPhone Safari has getDisplayMedia, but not for audio),

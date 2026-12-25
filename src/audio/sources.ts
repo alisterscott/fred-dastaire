@@ -6,16 +6,17 @@
  *           YouTube or Spotify web tab). On Windows/ChromeOS you can share the whole
  *           system's audio.
  * - file:   a local audio file, played through the page.
+ * - demo:   a royalty-free track that comes with the site, played through the page.
  */
 
-export type SourceKind = 'mic' | 'tab' | 'file';
+export type SourceKind = 'mic' | 'tab' | 'file' | 'demo';
 
 export interface AudioSource {
   kind: SourceKind;
   label: string;
   node: AudioNode;
   stop(): void;
-  /** Playback position within the source, when known (files only). */
+  /** Playback position within the source, when known (files and the demo). */
   mediaTime?: () => number;
   /**
    * Called if the source ends by itself: the user clicks the browser's "Stop
@@ -69,6 +70,26 @@ export async function openTabAudio(ctx: AudioContext): Promise<AudioSource> {
 
 export async function openFile(ctx: AudioContext, file: File): Promise<AudioSource> {
   const url = URL.createObjectURL(file);
+  return playThroughPage(ctx, 'file', url, file.name, () => URL.revokeObjectURL(url));
+}
+
+/** The demo track: "Hillbilly Swing" by Kevin MacLeod (incompetech.com), CC BY 4.0, which the tempo tracker follows well. */
+export const DEMO_TRACK = {
+  title: 'Hillbilly Swing',
+  artist: 'Kevin MacLeod',
+  url: 'audio/hillbilly-swing.mp3',
+  /** Shown while it plays: the licence asks for a credit that's easy to find. */
+  credit:
+    '"Hillbilly Swing" by Kevin MacLeod (<a href="https://incompetech.com">incompetech.com</a>), ' +
+    'licensed under <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>.',
+};
+
+export function openDemo(ctx: AudioContext, baseURI = document.baseURI): Promise<AudioSource> {
+  return playThroughPage(ctx, 'demo', new URL(DEMO_TRACK.url, baseURI).href, `${DEMO_TRACK.title} (demo)`);
+}
+
+/** Play audio through the page, on a loop, so you hear it and the tempo tracker gets it too. */
+async function playThroughPage(ctx: AudioContext, kind: SourceKind, url: string, label: string, cleanup = () => {}): Promise<AudioSource> {
   const el = new Audio(url);
   el.loop = true;
   const node = ctx.createMediaElementSource(el);
@@ -77,15 +98,16 @@ export async function openFile(ctx: AudioContext, file: File): Promise<AudioSour
     el.pause();
     el.removeAttribute('src');
     node.disconnect();
-    URL.revokeObjectURL(url);
+    cleanup();
   };
   try {
+    // Called before any await, so it still counts as part of the tap: phones only start audio in response to one.
     await el.play();
   } catch (err) {
     stop();
-    throw (err as Error).name === 'NotSupportedError' ? new Error(`Can't play "${file.name}": unsupported audio format.`) : err;
+    throw (err as Error).name === 'NotSupportedError' ? new Error(`Can't play "${label}": unsupported audio format.`) : err;
   }
-  return { kind: 'file', label: file.name, node, mediaTime: () => el.currentTime, stop };
+  return { kind, label, node, mediaTime: () => el.currentTime, stop };
 }
 
 /**

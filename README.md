@@ -11,11 +11,12 @@ npm run dev        # http://localhost:5173
 
 Pick a music source:
 
+- **Demo track**: plays a royalty-free swing track that comes with the site, on a loop. The quickest way to see it working, on any device.
 - **Microphone**: hold your laptop near the speakers.
 - **Tab / system audio**: play SoundCloud, YouTube or Spotify in another tab, press the button, choose that tab and turn on *Share tab audio*. This works in Chrome and Edge on desktop. Windows can share all system audio.
 - **Audio file**: plays a local file through the page.
 
-On a phone, use the microphone or an audio file (phones can't share tab audio, so that button is disabled). The screen stays on while music is connected.
+On a phone, use the demo track, the microphone or an audio file (phones can't share tab audio, so that button is disabled). The screen stays on while music is connected.
 
 The bottom of the page shows which version is running. Browsers may keep the previous version for up to 10 minutes after a deploy; when a newer one is out, a reload button appears there.
 
@@ -36,7 +37,7 @@ audio source ─► AnalyserNode ─► OnsetDetector ─► TempoTracker ─►
 
 | File | Role |
 | --- | --- |
-| [src/audio/sources.ts](src/audio/sources.ts) | Mic, tab-audio and file inputs |
+| [src/audio/sources.ts](src/audio/sources.ts) | Demo-track, mic, tab-audio and file inputs |
 | [src/audio/onset.ts](src/audio/onset.ts) | Turns each spectrum frame into an onset strength, weighted towards the kick drum |
 | [src/sync/tempo.ts](src/sync/tempo.ts) | Finds BPM (autocorrelation) and where the beats fall (comb filter) |
 | [src/sync/beatClock.ts](src/sync/beatClock.ts) | Smooth beat counter that never jumps backwards and eases to a stop in silence |
@@ -73,6 +74,8 @@ The current clips are each cut from a single unbroken camera take, so scrubbing 
 
 - [*Second Chorus*](https://archive.org/details/second-chorus-1940_202501) (1940): the Astaire–Goddard swing duet (three clips from one long take, ~97–100 BPM) and Astaire's solo with the orchestra (two clips; the band speeds up from ~115 to ~127 BPM).
 - [*Royal Wedding*](https://archive.org/details/royal-wedding-1951) (1951), converted from colour to black and white to match: the hat-stand dance (77 BPM, checked by eye: his steps match the music best at this tempo), dancing on the ceiling (120 BPM) and the vaudeville duet with Jane Powell (127 BPM).
+
+The demo track is ["Hillbilly Swing"](https://incompetech.com/music/royalty-free/mp3-royaltyfree/Hillbilly%20Swing.mp3) by Kevin MacLeod ([incompetech.com](https://incompetech.com)), licensed under [Creative Commons: By Attribution 4.0](https://creativecommons.org/licenses/by/4.0/), re-encoded at 128 kbps without its cover art (`public/audio/hillbilly-swing.mp3`). It was picked from eleven of his swing and jazz tracks because the tempo tracker locks on to its 145 BPM within seconds and holds it; the page credits it while it plays.
 
 The placeholder **Metronome** clip (a ball that lands on every beat at 120 BPM) comes from `npm run fixtures`. It's useful for checking sync by eye.
 
