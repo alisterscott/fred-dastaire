@@ -130,10 +130,10 @@ test('falls back to the next format when a clip will not open', async ({ page })
 test('ships the Fred Astaire clips, silent, with the duet as default', async ({ page }) => {
   await page.goto('/');
   await expect(page.locator('#clip')).toHaveValue('duet');
-  await expect.poll(async () => (await fred(page)).frameCount, { timeout: 20_000 }).toBeGreaterThanOrEqual(239); // ~10 s at 24 fps
+  await expect.poll(async () => (await fred(page)).frameCount, { timeout: 30_000 }).toBeGreaterThanOrEqual(239); // ~10 s at 24 fps
   await expect(page.locator('#credit')).toContainText('Second Chorus');
   await page.locator('#clip').selectOption('solo');
-  await expect.poll(async () => (await page.evaluate(() => (window as unknown as { fred: { timing: { bpm: number } } }).fred.timing.bpm)), { timeout: 20_000 }).toBe(119.6);
+  await expect.poll(async () => (await page.evaluate(() => (window as unknown as { fred: { timing: { bpm: number } } }).fred.timing.bpm)), { timeout: 30_000 }).toBe(119.6);
 });
 
 test('style can be switched', async ({ page }) => {

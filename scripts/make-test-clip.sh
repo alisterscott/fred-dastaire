@@ -9,9 +9,9 @@ ffmpeg -y -loglevel error \
   -f lavfi -i "color=c=white:s=60x60:r=24:d=8,format=rgba,geq=r=236:g=200:b=110:a='if(lte(hypot(X-29.5,Y-29.5),29),255,0)'" \
   -filter_complex "[0]drawbox=x=0:y=300:w=iw:h=4:color=0x8a8070:t=fill[bg];\
 [bg][1]overlay=x=210:y='240-190*abs(sin(2*PI*t))':shortest=1" \
-  -c:v libvpx-vp9 -b:v 0 -crf 40 -pix_fmt yuv420p -an \
+  -c:v libvpx-vp9 -b:v 0 -crf 40 -g 12 -keyint_min 12 -pix_fmt yuv420p -an \
   public/clips/metronome.webm
 # H.264 copy for browsers that can't open WebM (e.g. some embedded browsers).
 ffmpeg -y -loglevel error -i public/clips/metronome.webm \
-  -c:v libx264 -pix_fmt yuv420p -an -movflags +faststart public/clips/metronome.mp4
+  -c:v libx264 -g 12 -keyint_min 12 -sc_threshold 0 -pix_fmt yuv420p -an -movflags +faststart public/clips/metronome.mp4
 echo "wrote public/clips/metronome.webm and .mp4"

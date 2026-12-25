@@ -16,10 +16,14 @@ fi
 src=$1 start=$2 duration=$3 name=$4
 cd "$(dirname "$0")/.."
 out="public/clips/${name}.webm"
+# A keyframe every 12 frames (0.5 s): the app grabs each frame by seeking, and
+# every seek decodes forwards from the previous keyframe. Sparse keyframes made
+# loading 2-4x slower (too slow for CI and phones) for ~20% smaller files.
+GOP=(-g 12 -keyint_min 12)
 ffmpeg -y -loglevel error -ss "$start" -t "$duration" -i "$src" \
   -vf "scale=640:-2,fps=24" \
-  -c:v libvpx-vp9 -b:v 0 -crf 34 -row-mt 1 -pix_fmt yuv420p -an \
+  -c:v libvpx-vp9 -b:v 0 -crf 34 -row-mt 1 "${GOP[@]}" -pix_fmt yuv420p -an \
   "$out"
 # H.264 copy for browsers that can't open WebM.
-ffmpeg -y -loglevel error -i "$out" -c:v libx264 -crf 23 -pix_fmt yuv420p -an -movflags +faststart "${out%.webm}.mp4"
+ffmpeg -y -loglevel error -i "$out" -c:v libx264 -crf 23 "${GOP[@]}" -sc_threshold 0 -pix_fmt yuv420p -an -movflags +faststart "${out%.webm}.mp4"
 echo "wrote $out and ${out%.webm}.mp4 ($(du -ch "$out" "${out%.webm}.mp4" | tail -1 | cut -f1))"
