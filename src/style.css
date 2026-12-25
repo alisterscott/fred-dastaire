@@ -80,6 +80,23 @@ canvas {
   display: none;
 }
 
+/* Session stats, switched on by #stats in the address: small, so the dancing still shows. */
+.stats {
+  position: absolute;
+  top: 0.4rem;
+  left: 0.4rem;
+  max-width: calc(100% - 0.8rem);
+  margin: 0;
+  padding: 0.35rem 0.5rem;
+  background: rgba(0, 0, 0, 0.7);
+  color: #e8e8e8;
+  border-radius: 4px;
+  font: 11px/1.35 ui-monospace, Menlo, Consolas, monospace;
+  white-space: pre-wrap;
+  pointer-events: none;
+  z-index: 2;
+}
+
 .readout {
   display: flex;
   flex-wrap: wrap;

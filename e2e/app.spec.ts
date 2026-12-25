@@ -815,3 +815,49 @@ test('style can be switched, with a hint saying what each style does', async ({ 
   await style.selectOption('loop');
   await expect(page.locator('#mode-hint')).toHaveText('Plays each clip forwards, then jumps back to its start.');
 });
+
+// ---------- session stats ----------
+
+test('#stats in the address shows session stats over the dancing, and stays through address changes', async ({ page }) => {
+  await page.goto('/?clip=metronome#stats');
+  await expect.poll(async () => (await fred(page)).frameCount, { timeout: 15_000 }).toBeGreaterThan(100);
+  const overlay = page.locator('#stats');
+  await expect(overlay).toBeVisible();
+  await expect(overlay).toContainText(/Session \d:\d\d · music 0:00 · no music/);
+  await expect(overlay).toContainText(/Memory: clips [1-9]\d* MB \(1\)/);
+
+  await page.getByRole('button', { name: 'Microphone' }).click();
+  await expect(overlay).toContainText(/mic, audio thread$/m);
+  await expect(overlay).toContainText(/Tempo 1(19|20|21)\.\d · range \d+\.\d–\d+\.\d · beat lost 0×/, { timeout: 20_000 });
+  await expect(overlay).toContainText(/Frames \d+ fps · dropped \d+\.\d% · stalls \d+/);
+  await expect(overlay).toContainText(/Every 5 min: fps \d+/);
+
+  // Changing a setting rewrites the address: the stats stay on.
+  await page.getByLabel('Style').selectOption('rock');
+  await expect(page).toHaveURL(/\?clip=metronome&style=rock#stats$/);
+  await expect(overlay).toBeVisible();
+});
+
+test('the stats are hidden unless asked for, and can be switched on and off without reloading', async ({ page }) => {
+  await openWithMetronome(page);
+  const overlay = page.locator('#stats');
+  await expect(overlay).toBeHidden();
+  await page.evaluate(() => (location.hash = 'stats'));
+  await expect(overlay).toContainText('Session');
+  await page.evaluate(() => (location.hash = ''));
+  await expect(overlay).toBeHidden();
+});
+
+test('the stats count a stall you would see', async ({ page }) => {
+  await openWithMetronome(page);
+  await page.waitForTimeout(1500); // a second of steady frames, to measure the screen's refresh rate
+  expect((await fred(page)).stats.stalls).toBe(0);
+  await page.evaluate(() => {
+    const until = performance.now() + 300;
+    while (performance.now() < until);
+  });
+  await expect.poll(async () => (await fred(page)).stats.stalls).toBe(1);
+  const { stats } = await fred(page);
+  expect(stats.worstStallMs).toBeGreaterThan(250); // (frame times snap to the screen refresh)
+  expect(stats.droppedShare).toBeGreaterThan(0);
+});

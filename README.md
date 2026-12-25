@@ -29,6 +29,17 @@ Then, optionally:
 
 Your choices (clip, style, dancers, shuffle and the sync offset) are remembered in your browser for next time. The address bar always holds a link to the set-up, listing only what differs from the defaults, e.g. `?style=rock&dancers=fill-canon&shuffle=4`; **Share link** shares it (the share sheet on phones; copied on computers). A link opens exactly its set-up, whatever was remembered, while the plain address opens the page as you left it. A link to a clip (`?clip=<id>`) turns shuffle off unless it says otherwise. The sync offset is never shared, as it depends on each device's audio delay; nor are your own videos, which only exist on your device. Music never starts by itself: browsers need a tap.
 
+### Testing a long session on a phone
+
+Add `#stats` to the address (e.g. `https://alisterscott.github.io/fred-dastaire/#stats`) to show numbers over the picture; remove it to hide them. They're collected from the moment the page opens, so leave it dancing for half an hour or more and take a screenshot:
+
+- **Session / music**: how long the page has been open, and how long music has been connected. Then the music source and where it's analysed (*audio thread*, or *page* if the worklet couldn't load). The audio's state shows only when something is wrong (e.g. *suspended* after a phone call).
+- **Tempo**: now, and its range over the last 5 minutes (a steady song should stay within a BPM or so). *Beat lost* counts the times the dancer stopped following the music while it was still connected.
+- **Frames**: frame rate over the last second (60, or 30 in iPhone Low Power Mode), the share of screen refreshes the page missed, and *stalls*: pauses over 100 ms you'd notice. Time with the page hidden isn't counted.
+- **Work**: the page's own time spent on each frame, on average and at most, over the last second.
+- **Memory**: held by decoded clips, and the page's JavaScript memory where the browser reports it (Chrome does; Safari doesn't).
+- **Every 5 min**: frame rate, clip memory and tempo for each 5 minutes, oldest first, for slow trends: a phone getting hot drops its frame rate, and a leak makes memory creep up.
+
 ## How it works
 
 ```
@@ -56,6 +67,7 @@ audio source ─► AudioWorklet ─► OnsetDetector ─► TempoTracker ─►
 | [src/clips/library.ts](src/clips/library.ts) | The clip list: decodes clips, keeps only the current and next in memory, skips clips that fail to load |
 | [src/ui/fullscreen.ts](src/ui/fullscreen.ts) | Full-screen mode |
 | [src/ui/settings.ts](src/ui/settings.ts) | Remembers settings between visits, and turns them into links and back |
+| [src/ui/stats.ts](src/ui/stats.ts) | Session stats for testing on a device (`#stats`): frame rate, dropped frames, stalls, tempo steadiness and memory, with 5-minute trends |
 | [src/main.ts](src/main.ts) | Wires it all to the page. `fred.snapshot()` in the console (and the tests) shows the app's state |
 
 The key idea is that one music beat always advances the clip by one beat of the *dancer's* tempo. A clip's tempo and first beat are set in [public/clips/clips.json](public/clips/clips.json) and can be adjusted live under *Fine-tuning*.
