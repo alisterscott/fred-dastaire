@@ -4,7 +4,8 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 
 const RATE = 48000;
 
-function clickTrack(bpm, seconds) {
+/** `gainAt(seconds)` sets the loudness of each beat (default: all equally loud). */
+function clickTrack(bpm, seconds, gainAt = () => 1) {
   const n = RATE * seconds;
   const data = new Float32Array(n);
   const period = (60 / bpm) * RATE;
@@ -12,16 +13,17 @@ function clickTrack(bpm, seconds) {
   const noise = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 2 ** 31 - 1);
   for (let beat = 0; beat * period < n; beat++) {
     const start = Math.round(beat * period);
+    const gain = gainAt(start / RATE);
     // Kick: decaying sine sweeping 150 -> 50 Hz.
     for (let i = 0; i < RATE * 0.15 && start + i < n; i++) {
       const t = i / RATE;
       const f = 50 + 100 * Math.exp(-t * 30);
-      data[start + i] += 0.9 * Math.exp(-t * 25) * Math.sin(2 * Math.PI * f * t);
+      data[start + i] += gain * 0.9 * Math.exp(-t * 25) * Math.sin(2 * Math.PI * f * t);
     }
     // Hi-hat on the off-beat: short burst of noise.
     const off = Math.round(start + period / 2);
     for (let i = 0; i < RATE * 0.03 && off + i < n; i++) {
-      data[off + i] += 0.15 * Math.exp(-(i / RATE) * 150) * noise();
+      data[off + i] += gain * 0.15 * Math.exp(-(i / RATE) * 150) * noise();
     }
   }
   return data;
@@ -50,6 +52,9 @@ export function writeClickTracks(dir = new URL('../e2e/fixtures/', import.meta.u
   for (const bpm of [100, 120]) {
     writeFileSync(new URL(`click-${bpm}.wav`, dir), wav(clickTrack(bpm, 12)));
   }
+  // Loud, then a quiet passage (about -14 dB) from 8 s to 18 s, then loud again: for the Auto style.
+  const quietMiddle = (t) => (t >= 8 && t < 18 ? 0.2 : 1);
+  writeFileSync(new URL('click-120-quiet-middle.wav', dir), wav(clickTrack(120, 30, quietMiddle)));
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

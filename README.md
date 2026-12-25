@@ -18,7 +18,7 @@ Pick a music source:
 Then, optionally:
 
 - **Shuffle clips** (on by default, every 8 bars) cuts to a different clip every 2, 4, 8 or 16 bars, exactly on the bar line, with each clip starting from its first beat. The metronome test clip is never shuffled in.
-- **Style** sets how each clip plays: *Loop* (forwards, then back to the start), *Ping-pong* (forwards to the end, then backwards) or *Rock back and forth* (over one beat each bar). It applies to every clip, but Loop and Ping-pong only differ once a clip reaches its end, so with short shuffle cuts you may only notice Rock.
+- **Style** sets how each clip plays. *Auto* (the default) dances straight through (ping-pong) while the music is loud, and rocks gently back and forth in quiet passages: about 6 dB below the song's loud parts, judged against the song itself so the volume doesn't matter. It changes only on a bar line, carrying on from the frame on screen, and takes a few seconds to notice a change. The fixed styles are *Loop* (forwards, then back to the start), *Ping-pong* (forwards to the end, then backwards) and *Rock back and forth* (on every beat, drifting slowly on through the clip). Styles apply to every clip, but Loop and Ping-pong only differ once a clip reaches its end, so with short shuffle cuts you may only notice Rock.
 - **Full screen** (or press **F**, or double-click the picture) hides all the controls. Press **Esc** or double-click to come back.
 
 ## How it works
@@ -36,6 +36,7 @@ audio source ─► AnalyserNode ─► OnsetDetector ─► TempoTracker ─►
 | [src/sync/tempo.ts](src/sync/tempo.ts) | Finds BPM (autocorrelation) and where the beats fall (comb filter) |
 | [src/sync/beatClock.ts](src/sync/beatClock.ts) | Smooth beat counter that never jumps backwards and eases to a stop in silence |
 | [src/sync/choreo.ts](src/sync/choreo.ts) | Maps beat position to clip time: Loop, Ping-pong, Rock |
+| [src/sync/autoStyle.ts](src/sync/autoStyle.ts) | Auto style: measures loudness against the song's loud parts, and switches between Ping-pong and Rock on bar lines |
 | [src/sync/shuffle.ts](src/sync/shuffle.ts) | When to cut to another clip (on bar lines) and which one (never the same twice) |
 | [src/video/frames.ts](src/video/frames.ts) | Decodes a clip into memory once, because `<video>` can't play backwards or seek every frame |
 | [src/clips/library.ts](src/clips/library.ts) | The clip list: decodes clips, keeps only the current and next in memory, skips clips that fail to load |
