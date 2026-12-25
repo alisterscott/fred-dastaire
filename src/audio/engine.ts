@@ -27,8 +27,7 @@ export class AudioEngine {
 
   source: AudioSource | null = null;
   lastEstimate: TempoEstimate | null = null;
-  /** Latest onset strength and input level, for the UI meter. */
-  onset = 0;
+  /** Input level (0..255, peak-held), for the UI meter and the silence check. */
   level = 0;
 
   private spectrum: Uint8Array<ArrayBuffer>;
@@ -74,8 +73,7 @@ export class AudioEngine {
     if (this.source) {
       this.analyser.getByteFrequencyData(this.spectrum);
       this.level = heldLevel(this.level, this.spectrum, LEVEL_BINS, dt, LEVEL_DECAY);
-      this.onset = this.onsets.push(this.spectrum);
-      this.tempo.addSample(now, this.onset);
+      this.tempo.addSample(now, this.onsets.push(this.spectrum));
 
       if (now - this.lastEstimateAt >= ESTIMATE_INTERVAL) {
         this.lastEstimateAt = now;
@@ -84,7 +82,6 @@ export class AudioEngine {
       }
     } else {
       this.level = 0;
-      this.onset = 0;
     }
     this.clock.advance(now);
   }

@@ -24,7 +24,7 @@ export const MODES: { id: Mode; label: string }[] = [
 ];
 
 export function clipBeatLength(clip: ClipTiming): number {
-  return (60 / clip.bpm);
+  return 60 / clip.bpm;
 }
 
 /** Whole beats of dancing available in the clip (at least 1). */

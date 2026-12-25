@@ -22,8 +22,8 @@
       </section>
 
       <section class="readout" aria-label="Tempo">
-        <div><span class="label">Music</span> <output id="bpm">--</output> <span class="unit">BPM</span></div>
-        <div><span class="label">Speed</span> <output id="speed">--</output></div>
+        <div><span class="label">Music</span> <output id="bpm" aria-live="off">--</output> <span class="unit">BPM</span></div>
+        <div><span class="label">Speed</span> <output id="speed" aria-live="off">--</output></div>
         <div><span class="label">Beat</span> <span id="beat" class="beat"></span></div>
         <div class="meter"><span class="label">Input</span> <meter id="level" min="0" max="120" value="0"></meter></div>
         <button id="fullscreen" type="button" aria-pressed="false" title="Full screen (F)">Full screen</button>
@@ -34,7 +34,7 @@
           <legend>Music source</legend>
           <button id="src-mic" type="button">Microphone</button>
           <button id="src-tab" type="button">Tab / system audio</button>
-          <label class="button" for="src-file">Audio file</label>
+          <button id="src-file-button" type="button">Audio file</button>
           <input id="src-file" type="file" accept="audio/*" hidden />
           <button id="src-stop" type="button" disabled>Stop</button>
           <p class="hint" id="source-label">No music connected.</p>
@@ -43,7 +43,7 @@
         <fieldset>
           <legend>Dance</legend>
           <label>Clip <select id="clip"></select></label>
-          <label class="button" for="clip-file">Load your own video</label>
+          <button id="clip-file-button" type="button">Load your own video</button>
           <input id="clip-file" type="file" accept="video/*" hidden />
           <label>Style <select id="mode"></select></label>
           <label><input id="shuffle" type="checkbox" /> Shuffle clips every

@@ -75,4 +75,15 @@ describe('BeatClock', () => {
     clock.advance(4.6); // no frames for 0.6 s
     expect(clock.position - before).toBeCloseTo(1.2, 1); // 0.6 s at 2 beats/s
   });
+
+  it('adopts a new tempo straight away after coming to a stop', () => {
+    // Regression: a new song after a pause started at the old song's tempo
+    // until enough estimates confirmed the change.
+    const clock = new BeatClock();
+    run(clock, 100, 0, 4);
+    for (let t = 4; t < 10; t += 1 / 60) clock.advance(t); // silence: clock stops
+    expect(clock.drive).toBe(0);
+    clock.update({ bpm: 140, beatTime: 10, confidence: 0.8 }, 10);
+    expect(clock.bpm).toBe(140);
+  });
 });

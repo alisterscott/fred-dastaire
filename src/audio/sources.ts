@@ -17,6 +17,28 @@ export interface AudioSource {
   stop(): void;
   /** Playback position within the source, when known (files only). */
   mediaTime?: () => number;
+  /**
+   * Called if the source ends by itself: the user clicks the browser's "Stop
+   * sharing" bar, or the microphone is unplugged. Set by the caller.
+   */
+  onended?: () => void;
+}
+
+/** A source fed by live media tracks (mic or shared tab), which can end by themselves. */
+function streamSource(ctx: AudioContext, kind: SourceKind, tracks: MediaStreamTrack[], fallbackLabel: string): AudioSource {
+  const node = ctx.createMediaStreamSource(new MediaStream(tracks));
+  // Not connected to the speakers: the music is already playing there (and a mic would feed back).
+  const source: AudioSource = {
+    kind,
+    label: tracks[0]?.label || fallbackLabel,
+    node,
+    stop: () => {
+      node.disconnect();
+      tracks.forEach((t) => t.stop());
+    },
+  };
+  tracks[0]?.addEventListener('ended', () => source.onended?.(), { once: true });
+  return source;
 }
 
 export async function openMic(ctx: AudioContext): Promise<AudioSource> {
@@ -24,17 +46,7 @@ export async function openMic(ctx: AudioContext): Promise<AudioSource> {
     // Processing meant for voice calls flattens drum hits, so turn it off.
     audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
   });
-  const node = ctx.createMediaStreamSource(stream);
-  // Not connected to the speakers: that would feed back.
-  return {
-    kind: 'mic',
-    label: stream.getAudioTracks()[0]?.label || 'Microphone',
-    node,
-    stop: () => {
-      node.disconnect();
-      stream.getTracks().forEach((t) => t.stop());
-    },
-  };
+  return streamSource(ctx, 'mic', stream.getAudioTracks(), 'Microphone');
 }
 
 export async function openTabAudio(ctx: AudioContext): Promise<AudioSource> {
@@ -49,16 +61,7 @@ export async function openTabAudio(ctx: AudioContext): Promise<AudioSource> {
     stream.getTracks().forEach((t) => t.stop());
     throw new Error('No audio was shared. Pick a tab and tick "Share tab audio".');
   }
-  const node = ctx.createMediaStreamSource(new MediaStream(audio));
-  return {
-    kind: 'tab',
-    label: audio[0].label || 'Shared tab audio',
-    node,
-    stop: () => {
-      node.disconnect();
-      audio.forEach((t) => t.stop());
-    },
-  };
+  return streamSource(ctx, 'tab', audio, 'Shared tab audio');
 }
 
 export async function openFile(ctx: AudioContext, file: File): Promise<AudioSource> {
@@ -67,16 +70,17 @@ export async function openFile(ctx: AudioContext, file: File): Promise<AudioSour
   el.loop = true;
   const node = ctx.createMediaElementSource(el);
   node.connect(ctx.destination); // so you can hear it
-  await el.play();
-  return {
-    kind: 'file',
-    label: file.name,
-    node,
-    mediaTime: () => el.currentTime,
-    stop: () => {
-      el.pause();
-      node.disconnect();
-      URL.revokeObjectURL(url);
-    },
+  const stop = () => {
+    el.pause();
+    el.removeAttribute('src');
+    node.disconnect();
+    URL.revokeObjectURL(url);
   };
+  try {
+    await el.play();
+  } catch (err) {
+    stop();
+    throw (err as Error).name === 'NotSupportedError' ? new Error(`Can't play "${file.name}": unsupported audio format.`) : err;
+  }
+  return { kind: 'file', label: file.name, node, mediaTime: () => el.currentTime, stop };
 }

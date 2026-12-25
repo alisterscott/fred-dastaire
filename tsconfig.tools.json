@@ -1,0 +1,10 @@
+{
+  // Type-checks the code that runs in Node rather than the browser: browser tests,
+  // scripts and config files. The app itself is checked by tsconfig.json.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "types": ["node"]
+  },
+  "include": ["e2e", "scripts", "playwright.config.ts", "vite.config.ts"]
+}
