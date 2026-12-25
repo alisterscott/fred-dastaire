@@ -31,26 +31,50 @@ export async function extractFrames(src: string, opts: Partial<ExtractOptions> =
   video.muted = true;
   video.playsInline = true;
   video.preload = 'auto';
-  video.src = src;
-  await once(video, 'loadeddata');
-
-  const duration = Math.min(video.duration, o.maxDuration);
-  const scale = Math.min(1, o.maxWidth / video.videoWidth);
-  const width = Math.round(video.videoWidth * scale);
-  const height = Math.round(video.videoHeight * scale);
-  const count = Math.max(1, Math.floor(duration * o.fps));
-
   const frames: ImageBitmap[] = [];
-  for (let i = 0; i < count; i++) {
-    // Aim for the middle of each frame's time slot to avoid landing on a boundary.
-    video.currentTime = (i + 0.5) / o.fps;
-    await once(video, 'seeked');
-    frames.push(await createImageBitmap(video, { resizeWidth: width, resizeHeight: height, resizeQuality: 'medium' }));
-    o.onProgress?.((i + 1) / count);
+  try {
+    const loaded = waitForEvent(video, 'loadeddata', LOAD_TIMEOUT_MS, 'Timed out loading the video. This browser may not support it; try Chrome.');
+    video.src = src;
+    await loaded;
+
+    const duration = Math.min(video.duration, o.maxDuration);
+    const scale = Math.min(1, o.maxWidth / video.videoWidth);
+    const width = Math.round(video.videoWidth * scale);
+    const height = Math.round(video.videoHeight * scale);
+    const count = Math.max(1, Math.floor(duration * o.fps));
+
+    for (let i = 0; i < count; i++) {
+      // Aim for the middle of each frame's time slot to avoid landing on a boundary.
+      await seek(video, (i + 0.5) / o.fps);
+      frames.push(await createImageBitmap(video, { resizeWidth: width, resizeHeight: height, resizeQuality: 'medium' }));
+      o.onProgress?.((i + 1) / count);
+    }
+    return { frames, fps: o.fps, duration: count / o.fps, width, height };
+  } catch (err) {
+    frames.forEach((f) => f.close());
+    throw err;
+  } finally {
+    // Always let go of the video, even on failure: phones have only a few decoders to go round.
+    video.removeAttribute('src');
+    video.load();
   }
-  video.removeAttribute('src');
-  video.load();
-  return { frames, fps: o.fps, duration: count / o.fps, width, height };
+}
+
+const LOAD_TIMEOUT_MS = 10_000;
+const SEEK_TIMEOUT_MS = 5_000;
+
+/** Seek and wait for the frame. A seek that stalls (it happens on phones) is asked for again once before giving up. */
+async function seek(video: HTMLVideoElement, time: number): Promise<void> {
+  for (let attempt = 1; ; attempt++) {
+    const seeked = waitForEvent(video, 'seeked', SEEK_TIMEOUT_MS, 'Timed out decoding the video.');
+    // On the retry, nudge the time: some browsers ignore a seek to where they already think they are.
+    video.currentTime = attempt === 1 ? time : time + 0.001;
+    try {
+      return await seeked;
+    } catch (err) {
+      if (attempt >= 2 || video.error) throw err;
+    }
+  }
 }
 
 /** Try each source in turn (e.g. WebM, then MP4) and decode the first that opens. */
@@ -97,24 +121,43 @@ export function disposeFrames(set: FrameSet): void {
   set.frames.forEach((f) => f.close());
 }
 
-function once(el: HTMLMediaElement, event: string, timeoutMs = 10_000): Promise<void> {
+/**
+ * Wait for a media element's event, failing on its error event or after a
+ * timeout. The timeout doesn't run out while the page is hidden (e.g. the phone
+ * switched to another app), since browsers pause loading then.
+ */
+export function waitForEvent(
+  el: Pick<HTMLMediaElement, 'addEventListener' | 'removeEventListener' | 'error'>,
+  event: string,
+  timeoutMs: number,
+  timeoutMessage: string,
+  isHidden: () => boolean = () => document.hidden,
+): Promise<void> {
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => {
+    let timer: ReturnType<typeof setTimeout>;
+    const cleanup = () => {
+      clearTimeout(timer);
       el.removeEventListener(event, ok);
       el.removeEventListener('error', fail);
-      reject(new Error('Timed out loading the video. This browser may not support it; try Chrome.'));
-    }, timeoutMs);
+    };
     const ok = () => {
-      clearTimeout(timer);
-      el.removeEventListener('error', fail);
+      cleanup();
       resolve();
     };
     const fail = () => {
-      clearTimeout(timer);
-      el.removeEventListener(event, ok);
+      cleanup();
       reject(new Error(`Could not load video (${el.error?.message || 'unsupported format'})`));
     };
-    el.addEventListener(event, ok, { once: true });
-    el.addEventListener('error', fail, { once: true });
+    const expire = () => {
+      if (isHidden()) {
+        timer = setTimeout(expire, timeoutMs); // wait for the page to come back
+        return;
+      }
+      cleanup();
+      reject(new Error(timeoutMessage));
+    };
+    timer = setTimeout(expire, timeoutMs);
+    el.addEventListener(event, ok);
+    el.addEventListener('error', fail);
   });
 }

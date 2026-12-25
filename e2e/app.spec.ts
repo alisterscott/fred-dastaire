@@ -74,8 +74,8 @@ test('an idle page does no redrawing: no canvas draws or readout updates', async
 });
 
 test('falls back to the next format when a clip will not open', async ({ page }) => {
-  // Make the WebM fail, as it does in browsers without WebM support.
-  await page.route('**/metronome.webm', (route) => route.fulfill({ status: 200, contentType: 'video/webm', body: 'not a video' }));
+  // Make the MP4 (listed first) fail, as it does in browsers without H.264, so the WebM is used.
+  await page.route('**/metronome.mp4', (route) => route.fulfill({ status: 200, contentType: 'video/mp4', body: 'not a video' }));
   await openWithMetronome(page);
 });
 
@@ -353,6 +353,56 @@ test('the F shortcut does not fire while typing in a field', async ({ page }) =>
   await page.locator('#clip-bpm').focus();
   await page.keyboard.press('f');
   await expect(page.locator('body')).not.toHaveClass(/immersive/);
+});
+
+test("on a phone, where tab audio can't be shared, the button is disabled and says why", async ({ page }) => {
+  await page.addInitScript(() => {
+    // @ts-expect-error: removing it, as phone browsers don't have it
+    delete MediaDevices.prototype.getDisplayMedia;
+  });
+  await page.goto('/?clip=metronome');
+  const tab = page.getByRole('button', { name: 'Tab / system audio' });
+  await expect(tab).toBeDisabled();
+  await expect(tab).toHaveAccessibleDescription(/can't share tab audio/);
+  await expect(page.locator('#tab-hint')).toBeVisible();
+});
+
+test('tab audio is offered where the browser can share it', async ({ page }) => {
+  await page.goto('/?clip=metronome');
+  await expect(page.getByRole('button', { name: 'Tab / system audio' })).toBeEnabled();
+  await expect(page.locator('#tab-hint')).toBeHidden();
+});
+
+test('says so if the list of clips cannot be loaded', async ({ page }) => {
+  await page.route('**/clips/clips.json', (route) => route.fulfill({ status: 500 }));
+  await page.goto('/');
+  await expect(page.locator('#status')).toHaveText(/Couldn't load the list of clips \(HTTP 500\)/);
+});
+
+test('keeps the screen awake while music is connected, so a phone does not sleep mid-dance', async ({ page }) => {
+  await page.addInitScript(() => {
+    const calls: string[] = [];
+    (window as unknown as { wakeCalls: string[] }).wakeCalls = calls;
+    Object.defineProperty(navigator, 'wakeLock', {
+      value: {
+        request: async () => {
+          calls.push('request');
+          const sentinel = new EventTarget() as EventTarget & { release(): Promise<void> };
+          sentinel.release = async () => {
+            calls.push('release');
+          };
+          return sentinel;
+        },
+      },
+    });
+  });
+  await openWithMetronome(page);
+  const calls = () => page.evaluate(() => (window as unknown as { wakeCalls: string[] }).wakeCalls);
+  expect(await calls()).toEqual([]); // not before there is music
+  await page.locator('#src-file').setInputFiles(fixture('click-120.wav'));
+  await expect.poll(calls).toEqual(['request']);
+  await page.getByRole('button', { name: 'Stop' }).click();
+  await expect.poll(calls).toEqual(['request', 'release']);
 });
 
 test('the file pickers can be opened from the keyboard', async ({ page }) => {

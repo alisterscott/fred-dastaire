@@ -15,6 +15,8 @@ Pick a music source:
 - **Tab / system audio**: play SoundCloud, YouTube or Spotify in another tab, press the button, choose that tab and turn on *Share tab audio*. This works in Chrome and Edge on desktop. Windows can share all system audio.
 - **Audio file**: plays a local file through the page.
 
+On a phone, use the microphone or an audio file (phones can't share tab audio, so that button is disabled). The screen stays on while music is connected.
+
 Then, optionally:
 
 - **Shuffle clips** (on by default, every 8 bars) cuts to a different clip every 2, 4, 8 or 16 bars, exactly on the bar line, with each clip starting from its first beat. The metronome test clip is never shuffled in.
@@ -52,7 +54,7 @@ The key idea is that one music beat always advances the clip by one beat of the 
    ```sh
    scripts/make-clip.sh source-video/film.mp4 00:41:10 12 my-dance
    ```
-   This writes a WebM and an MP4 copy, for browsers that can't open WebM. Add `bw` at the end to turn a colour film black and white; a test checks every clip is black and white, for a consistent look.
+   This writes an MP4 (H.264) and a WebM (VP9) copy. List the MP4 first in `clips.json`: it decodes fastest, especially in Safari, and the WebM is the fallback for browsers without H.264. Add `bw` at the end to turn a colour film black and white; a test checks every clip is black and white, for a consistent look.
 3. Measure the dancer's tempo and first beat from the film's own soundtrack, using the same beat detector as the app:
    ```sh
    npm run clip-tempo -- source-video/film.mp4 00:41:10 12

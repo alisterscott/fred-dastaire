@@ -3,8 +3,8 @@
     "id": "duet",
     "title": "Astaire & Goddard: swing duet",
     "src": [
-      "clips/astaire-goddard-duet.webm",
-      "clips/astaire-goddard-duet.mp4"
+      "clips/astaire-goddard-duet.mp4",
+      "clips/astaire-goddard-duet.webm"
     ],
     "bpm": 100,
     "firstBeat": 0.381,
@@ -14,8 +14,8 @@
     "id": "duet-spins",
     "title": "Astaire & Goddard: spins",
     "src": [
-      "clips/duet-spins.webm",
-      "clips/duet-spins.mp4"
+      "clips/duet-spins.mp4",
+      "clips/duet-spins.webm"
     ],
     "bpm": 98,
     "firstBeat": 0.467,
@@ -25,8 +25,8 @@
     "id": "duet-kicks",
     "title": "Astaire & Goddard: kicks",
     "src": [
-      "clips/duet-kicks.webm",
-      "clips/duet-kicks.mp4"
+      "clips/duet-kicks.mp4",
+      "clips/duet-kicks.webm"
     ],
     "bpm": 97,
     "firstBeat": 0.137,
@@ -36,8 +36,8 @@
     "id": "solo",
     "title": "Astaire: solo with the orchestra",
     "src": [
-      "clips/astaire-solo.webm",
-      "clips/astaire-solo.mp4"
+      "clips/astaire-solo.mp4",
+      "clips/astaire-solo.webm"
     ],
     "bpm": 119.6,
     "firstBeat": 0.361,
@@ -47,8 +47,8 @@
     "id": "solo-fast",
     "title": "Astaire: solo, fast finish",
     "src": [
-      "clips/solo-fast.webm",
-      "clips/solo-fast.mp4"
+      "clips/solo-fast.mp4",
+      "clips/solo-fast.webm"
     ],
     "bpm": 126,
     "firstBeat": 0.266,
@@ -58,8 +58,8 @@
     "id": "hat-stand",
     "title": "Astaire: dancing with a hat-stand",
     "src": [
-      "clips/rw-hat-stand.webm",
-      "clips/rw-hat-stand.mp4"
+      "clips/rw-hat-stand.mp4",
+      "clips/rw-hat-stand.webm"
     ],
     "bpm": 77,
     "firstBeat": 0.358,
@@ -69,8 +69,8 @@
     "id": "ceiling",
     "title": "Astaire: dancing on the ceiling",
     "src": [
-      "clips/rw-ceiling.webm",
-      "clips/rw-ceiling.mp4"
+      "clips/rw-ceiling.mp4",
+      "clips/rw-ceiling.webm"
     ],
     "bpm": 120.6,
     "firstBeat": 0.462,
@@ -80,8 +80,8 @@
     "id": "vaudeville",
     "title": "Astaire & Powell: vaudeville",
     "src": [
-      "clips/rw-vaudeville.webm",
-      "clips/rw-vaudeville.mp4"
+      "clips/rw-vaudeville.mp4",
+      "clips/rw-vaudeville.webm"
     ],
     "bpm": 126.8,
     "firstBeat": 0.178,
@@ -91,8 +91,8 @@
     "id": "metronome",
     "title": "Metronome",
     "src": [
-      "clips/metronome.webm",
-      "clips/metronome.mp4"
+      "clips/metronome.mp4",
+      "clips/metronome.webm"
     ],
     "bpm": 120,
     "firstBeat": 0,

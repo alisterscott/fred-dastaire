@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { frameBytes, framesAt, type FrameSet } from './frames';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { frameBytes, framesAt, waitForEvent, type FrameSet } from './frames';
 
 describe('framesAt', () => {
   it('picks the frame whose time slot contains the time', () => {
@@ -21,5 +21,56 @@ describe('frameBytes', () => {
   it('counts 4 bytes per pixel per frame', () => {
     const set = { frames: new Array(240), fps: 24, duration: 10, width: 480, height: 357 } as unknown as FrameSet;
     expect(frameBytes(set)).toBe(240 * 480 * 357 * 4); // ~164 MB
+  });
+});
+
+describe('waitForEvent', () => {
+  /** A stand-in for a media element: just events, and an error once it has failed. */
+  const fakeMedia = () => Object.assign(new EventTarget(), { error: null as MediaError | null });
+
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it('resolves when the event fires', async () => {
+    const el = fakeMedia();
+    const done = waitForEvent(el, 'seeked', 1000, 'timed out', () => false);
+    el.dispatchEvent(new Event('seeked'));
+    await expect(done).resolves.toBeUndefined();
+  });
+
+  it('fails on an error event', async () => {
+    const el = fakeMedia();
+    const done = waitForEvent(el, 'loadeddata', 1000, 'timed out', () => false);
+    el.dispatchEvent(new Event('error'));
+    await expect(done).rejects.toThrow('Could not load video');
+  });
+
+  it('times out with the given message', async () => {
+    const el = fakeMedia();
+    const done = waitForEvent(el, 'seeked', 1000, 'Timed out decoding the video.', () => false);
+    vi.advanceTimersByTime(1000);
+    await expect(done).rejects.toThrow('Timed out decoding the video.');
+  });
+
+  it("doesn't time out while the page is hidden (browsers pause loading then)", async () => {
+    const el = fakeMedia();
+    let hidden = true;
+    let settled = false;
+    const done = waitForEvent(el, 'seeked', 1000, 'timed out', () => hidden).finally(() => (settled = true));
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(settled).toBe(false);
+    hidden = false; // back in view: the timeout runs again from here
+    el.dispatchEvent(new Event('seeked'));
+    await expect(done).resolves.toBeUndefined();
+  });
+
+  it('stops listening once settled', async () => {
+    const el = fakeMedia();
+    const remove = vi.spyOn(el, 'removeEventListener');
+    const done = waitForEvent(el, 'seeked', 1000, 'timed out', () => false);
+    el.dispatchEvent(new Event('seeked'));
+    await done;
+    expect(remove).toHaveBeenCalledWith('seeked', expect.any(Function));
+    expect(remove).toHaveBeenCalledWith('error', expect.any(Function));
   });
 });
