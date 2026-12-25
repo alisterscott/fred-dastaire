@@ -22,6 +22,7 @@ import {
   type Mosaic,
 } from './sync/chorus';
 import { clipBeatCount, clipTimeFor, speedRatio, type Mode } from './sync/choreo';
+import { wantedEnergy, type Energy } from './sync/energyMatch';
 import { ShuffleSchedule } from './sync/shuffle';
 import { initFullscreen } from './ui/fullscreen';
 import { initShare } from './ui/share';
@@ -353,6 +354,21 @@ ui.shuffleBars.addEventListener('change', () => {
   remember();
 });
 
+/** The kind of clip the music wants now (null: any), from how loud it is. */
+let energyWanted: Energy | null = null;
+/** Time to allow for decoding a clip: a planned clip is only swapped for one that suits the music if there's this long before the cut. */
+const DECODE_SEC = 5;
+
+/** Match the shuffle's clips to the music's energy: calm clips for quiet passages, lively ones for loud. */
+function matchEnergy(beatPos: number, bpm: number, live: boolean) {
+  if (!live || !engine) return;
+  const want = wantedEnergy(engine.energy.quietness, energyWanted);
+  if (want === energyWanted) return;
+  energyWanted = want;
+  const secondsLeft = ((schedule.segmentEnd - beatPos) * 60) / bpm;
+  library.setEnergy(want, secondsLeft >= DECODE_SEC);
+}
+
 function setMosaic(m: Mosaic) {
   mosaic = m;
   sizeCanvas();
@@ -501,7 +517,9 @@ function frame(now: number) {
   const bpm = clock?.bpm ?? 0;
   const beatPos = beatPosition();
   const current = library.current;
+  const live = bpm > 0 && (clock?.drive ?? 0) > 0.5;
 
+  matchEnergy(beatPos, bpm, live);
   shuffleStep(beatPos);
   if (current?.frames) {
     const timing = timingOf(current);
@@ -523,7 +541,6 @@ function frame(now: number) {
     }
   }
 
-  const live = bpm > 0 && (clock?.drive ?? 0) > 0.5;
   setText(ui.bpm, live ? bpm.toFixed(1) : '--');
   setText(ui.speed, live && current ? `${speedRatio(bpm, timingOf(current)).toFixed(2)}×` : '--');
   ui.beat.classList.toggle('on', live && (clock?.phase ?? 1) < 0.15);
@@ -579,6 +596,8 @@ function snapshot() {
     mode,
     /** How far the music is below its loud parts (Auto rocks when this is high). */
     quietness: Math.round(engine?.energy.quietness ?? 0),
+    /** The kind of clip the music wants: 'calm', 'lively' or null (any). */
+    energy: energyWanted,
     styleChanges: styleChanges.slice(),
     switches: switches.slice(),
     decoded: library.decoded().map((c) => c.id),

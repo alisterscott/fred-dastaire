@@ -11,6 +11,7 @@
  */
 
 import type { ClipTiming } from '../sync/choreo';
+import { suits, type Energy } from '../sync/energyMatch';
 import { Rotation } from '../sync/shuffle';
 import { disposeFrames, frameBytes, type FrameSet } from '../video/frames';
 
@@ -27,6 +28,8 @@ export interface ClipEntry {
   shuffle?: boolean;
   /** Heading to list the clip under in the clip menu, e.g. "Test". Default: none, at the top. */
   group?: string;
+  /** How lively the dancing is, from `npm run clip-energy`: the shuffle matches it to the music's energy. */
+  energy?: number;
 }
 
 /** A clip in the library: its settings, plus its frames once decoded. */
@@ -43,6 +46,8 @@ export interface Clip {
   failed?: boolean;
   /** Failed decodes since it last decoded. */
   failures?: number;
+  /** How lively the dancing is (see ClipEntry). */
+  energy?: number;
 }
 
 export type Decoder = (srcs: string[], onProgress?: (fraction: number) => void) => Promise<FrameSet>;
@@ -59,6 +64,7 @@ export function clipFromEntry(e: ClipEntry, baseURI: string): Clip {
     firstBeat: e.firstBeat,
     credit: e.credit ?? '',
     shuffle: e.shuffle ?? true,
+    energy: e.energy,
   };
 }
 
@@ -76,6 +82,8 @@ export class ClipLibrary {
 
   private rotation: Rotation<Clip>;
   private shuffling = false;
+  /** The kind of clip the music wants (null: any). */
+  private energy: Energy | null = null;
   /** A clip picked by hand that is still decoding: kept even though it isn't current yet. */
   private choosing: Clip | null = null;
   /** Told how the clip picked by hand is getting on. */
@@ -128,6 +136,22 @@ export class ClipLibrary {
     this.shuffling = on;
     this.rotation.plan(on);
     this.refreshPlan();
+  }
+
+  /**
+   * What kind of clip the music wants: the next plan picks one that suits it. With
+   * `replan`, a clip already planned that doesn't suit is swapped for one that
+   * does (only worth it if there's time to decode it before the cut).
+   */
+  setEnergy(want: Energy | null, replan: boolean): void {
+    if (want === this.energy) return;
+    this.energy = want;
+    this.rotation.suits = (clip) => suits(clip.energy, this.rotation.pool.map((c) => c.energy), want);
+    const planned = this.rotation.planned;
+    if (replan && this.shuffling && planned && !this.rotation.suits(planned)) {
+      this.rotation.plan(true);
+      this.refreshPlan();
+    }
   }
 
   /**

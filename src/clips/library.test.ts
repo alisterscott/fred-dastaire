@@ -268,3 +268,60 @@ describe('timingOf', () => {
     expect(timingOf(c)).toEqual({ duration: 8, bpm: 120, firstBeat: 0 });
   });
 });
+
+describe('clips that match the energy', () => {
+  /** Clips a-d rated 10, 20, 80, 90: a and b are the calm half, c and d the lively half. */
+  function rated() {
+    const s = setup();
+    for (const [id, energy] of Object.entries({ a: 10, b: 20, c: 80, d: 90 })) s.get(id).energy = energy;
+    return s;
+  }
+
+  it('plans clips that suit the music', async () => {
+    const { lib, fake } = rated();
+    lib.setEnergy('calm', false);
+    lib.choose(lib.clips.get('c')!);
+    await fake.finish('c');
+    lib.setShuffling(true);
+    for (let i = 0; i < 10; i++) {
+      expect(['a', 'b']).toContain(lib.planned!.id);
+      await fake.ready(lib.planned!.id);
+      lib.advance();
+    }
+  });
+
+  it("swaps a planned clip that doesn't suit when there's time, freeing its frames", async () => {
+    const { lib, fake } = rated();
+    lib.setEnergy('lively', false);
+    lib.choose(lib.clips.get('a')!);
+    await fake.finish('a');
+    lib.setShuffling(true);
+    const before = lib.planned!.id;
+    expect(['c', 'd']).toContain(before);
+    await fake.finish(before);
+
+    lib.setEnergy('calm', true); // the music went quiet early in the segment
+    expect(lib.planned!.id).toBe('b'); // (a is on screen)
+    expect(fake.pendingIds()).toContain('b');
+    expect(fake.closed).toContain(before);
+    expect(lib.decoded().map((c) => c.id)).toEqual(['a']);
+  });
+
+  it("keeps the plan when there isn't time to decode another, or it already suits", async () => {
+    const { lib, fake } = rated();
+    lib.setEnergy('lively', false);
+    lib.choose(lib.clips.get('a')!);
+    await fake.finish('a');
+    lib.setShuffling(true);
+    const planned = lib.planned!.id;
+    lib.setEnergy('calm', false);
+    expect(lib.planned!.id).toBe(planned);
+    lib.setEnergy(null, true); // any clip: the plan suits
+    expect(lib.planned!.id).toBe(planned);
+    // ...but the next plan follows the music.
+    lib.setEnergy('calm', false);
+    await fake.finish(planned);
+    lib.advance();
+    expect(lib.planned!.id).toBe('b');
+  });
+});

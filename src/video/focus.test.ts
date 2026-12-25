@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cropStart, fillGaps, focusTrack, smooth } from './focus';
+import { cropStart, fillGaps, focusTrack, liveliness, smooth } from './focus';
 
 const W = 40;
 const H = 20;
@@ -76,5 +76,30 @@ describe('cropStart', () => {
     expect(cropStart(track, 0, 1, 640, 200)).toBe(0); // dancer near the left edge
     expect(cropStart(track, 3, 1, 640, 200)).toBe(440); // near the right edge
     expect(cropStart(track, 1.5, 1, 640, 640)).toBe(0); // a crop as wide as the frame
+  });
+});
+
+describe('liveliness', () => {
+  const still = Array.from({ length: 24 }, () => frame(20, 12)); // grain, but no one moving
+  const strolling = Array.from({ length: 24 }, (_, i) => frame(5 + Math.floor(i / 2))); // a step every other frame
+  const dashing = Array.from({ length: 24 }, (_, i) => frame(2 + i)); // a step every frame
+
+  it('rates a clip by how much of the picture moves', () => {
+    expect(liveliness(still, W, H, 24, 120)).toBe(0);
+    const slow = liveliness(strolling, W, H, 24, 120);
+    const fast = liveliness(dashing, W, H, 24, 120);
+    expect(slow).toBeGreaterThan(0);
+    expect(fast / slow).toBeGreaterThan(1.8); // (twice as many steps, give or take the ends)
+    expect(fast / slow).toBeLessThan(2.2);
+  });
+
+  it('is per beat of the dance: the same steps to a slower tempo are livelier', () => {
+    expect(liveliness(dashing, W, H, 24, 60)).toBeCloseTo(2 * liveliness(dashing, W, H, 24, 120));
+  });
+
+  it('leaves out the camera moving', () => {
+    const panned = dashing.slice();
+    for (let i = 10; i < 14; i++) panned[i] = frame(null).map((_, k) => (k * 37 + i * 101) % 256); // the whole picture changes
+    expect(liveliness(panned, W, H, 24, 120)).toBeCloseTo(liveliness(dashing, W, H, 24, 120), 0);
   });
 });

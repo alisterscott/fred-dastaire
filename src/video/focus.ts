@@ -69,9 +69,8 @@ export function focusTrack(frames: Uint8Array[], width: number, height: number, 
   return smooth(fillGaps(raw), SMOOTH_SEC * fps);
 }
 
-/** The horizontal middle of what changed between two frames (0..1), or null if it can't tell. */
-function movementCentre(a: Uint8Array, b: Uint8Array | undefined, width: number, height: number): number | null {
-  if (!b) return null;
+/** What changed between two frames: how much in each column, in all, and the area looked at. */
+function movement(a: Uint8Array, b: Uint8Array, width: number, height: number) {
   const moved = (i: number) => Math.abs(a[i] - b[i]) > THRESHOLD;
   const columns = new Float64Array(width);
   let total = 0;
@@ -85,7 +84,13 @@ function movementCentre(a: Uint8Array, b: Uint8Array | undefined, width: number,
       }
     }
   }
-  const area = width * (height - 1);
+  return { columns, total, area: width * (height - 1) };
+}
+
+/** The horizontal middle of what changed between two frames (0..1), or null if it can't tell. */
+function movementCentre(a: Uint8Array, b: Uint8Array | undefined, width: number, height: number): number | null {
+  if (!b) return null;
+  const { columns, total, area } = movement(a, b, width, height);
   if (total < MIN_MOVE * area || total > PAN * area) return null; // a held pose (or grain), or the camera moving
   // Weighted median: halfway between the column where the first half of the movement ends and
   // where the second half starts (a figure moving changes its leading and trailing edges equally).
@@ -97,6 +102,24 @@ function movementCentre(a: Uint8Array, b: Uint8Array | undefined, width: number,
     if (sum > total / 2) return ((lower + x) / 2 + 0.5) / width;
   }
   return 0.5;
+}
+
+/**
+ * How lively a clip is: the share of the picture (in %) that moves in one beat
+ * of its dance. Per beat, because the app plays a clip one dance beat per music
+ * beat, whatever its speed. Frames where the camera moves are left out.
+ */
+export function liveliness(frames: Uint8Array[], width: number, height: number, fps: number, bpm: number): number {
+  let sum = 0;
+  let count = 0;
+  for (let i = 1; i < frames.length; i++) {
+    const { total, area } = movement(frames[i], frames[i - 1], width, height);
+    if (total > PAN * area) continue;
+    sum += total / area;
+    count++;
+  }
+  const framesPerBeat = (fps * 60) / bpm;
+  return count ? (100 * sum * framesPerBeat) / count : 0;
 }
 
 /** Fill frames we couldn't place from their neighbours (in between: a straight line; at the ends: the nearest). */
