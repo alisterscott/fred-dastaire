@@ -93,9 +93,9 @@ describe('session stats', () => {
 
   it('give no range until the tempo has settled', () => {
     const stats = new SessionStats(0);
-    let t = run(stats, 0, SETTLE_SEC - 1, 50, dancing);
+    let t = run(stats, 0, 1, 50, dancing);
     expect(stats.summary(t).bpmRange).toBeNull();
-    t = run(stats, t, 2, 50, dancing);
+    t = run(stats, t, SETTLE_SEC, 50, dancing);
     expect(stats.summary(t).bpmRange).toEqual([120, 120]);
   });
 

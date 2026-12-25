@@ -74,6 +74,9 @@ describe('TempoTracker', () => {
   });
 });
 
+/** The tracker as it was before it held on to its tempo and checked twice the beat length. */
+const BEFORE = { continuityOctaves: 0, challengeSec: 0, harmonicWeight: 0, preferenceOctaves: 1 };
+
 /** Feed samples, estimating every 0.15 s as the page does: the tempo found at each time. */
 function follow(tracker: TempoTracker, samples: { t: number; v: number }[]): { t: number; bpm: number }[] {
   const found: { t: number; bpm: number }[] = [];
@@ -107,7 +110,7 @@ describe('TempoTracker over time', () => {
       for (const s of samples) tracker.addSample(s.t, s.v);
       return Math.round(tracker.estimate()!.bpm);
     };
-    expect(heard({ harmonicWeight: 0, preferenceOctaves: 1 })).toBe(75); // (the tracker as it was)
+    expect(heard(BEFORE)).toBe(75);
     expect(heard()).toBe(150);
   });
 
@@ -121,8 +124,7 @@ describe('TempoTracker over time', () => {
       const found = follow(new TempoTracker(o), music).filter((f) => f.t > 6);
       return found.filter((f, i) => i > 0 && Math.abs(f.bpm / found[i - 1].bpm - 1) > 0.08).length;
     };
-    const before = { continuityOctaves: 0, challengeSec: 0, harmonicWeight: 0, preferenceOctaves: 1 };
-    expect(flips(before)).toBeGreaterThanOrEqual(2); // (the tracker as it was)
+    expect(flips(BEFORE)).toBeGreaterThanOrEqual(2);
     expect(flips()).toBe(0);
   });
 
