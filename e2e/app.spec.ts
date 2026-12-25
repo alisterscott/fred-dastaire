@@ -551,6 +551,70 @@ test('"Fill the screen" fits the grid to the screen in full screen, following ro
   await expect.poll(async () => (await fred(page)).chorus).toMatchObject({ cols: 3, rows: 2 });
 });
 
+test('settings are remembered for next time, and the address is always a link to them', async ({ page }) => {
+  await page.goto('/?clip=metronome');
+  await expect.poll(async () => (await fred(page)).clip).toBe('metronome');
+  await page.getByLabel('Style').selectOption('rock');
+  await page.getByLabel('Dancers').selectOption('3, a beat apart');
+  await page.locator('#offset').fill('40');
+  await expect(page).toHaveURL(/\?clip=metronome&style=rock&dancers=3-canon$/); // the offset is this device's own
+
+  await page.goto('/'); // the plain address: as I left it
+  await expect.poll(async () => (await fred(page)).clip).toBe('metronome');
+  await expect(page.getByLabel('Style')).toHaveValue('rock');
+  await expect(page.getByLabel('Dancers')).toHaveValue('3-canon');
+  await expect(page.getByLabel('Shuffle clips every')).not.toBeChecked();
+  await expect(page.locator('#offset-out')).toHaveText('40 ms');
+  const s = await fred(page);
+  expect([s.style, s.chorus.lag, s.chorus.cols]).toEqual(['rock', 1, 3]);
+});
+
+test('dragging the sync offset leaves the address alone (Safari refuses rapid rewrites)', async ({ page }) => {
+  await page.addInitScript(() => {
+    const original = history.replaceState.bind(history);
+    (window as unknown as { rewrites: number }).rewrites = 0;
+    history.replaceState = (...args: Parameters<History['replaceState']>) => {
+      (window as unknown as { rewrites: number }).rewrites++;
+      return original(...args);
+    };
+  });
+  await page.goto('/?clip=metronome&style=rock');
+  await expect.poll(async () => (await fred(page)).clip).toBe('metronome');
+  const before = await page.evaluate(() => (window as unknown as { rewrites: number }).rewrites);
+  await page.evaluate(() => {
+    const slider = document.getElementById('offset') as HTMLInputElement;
+    for (let i = 0; i < 300; i++) {
+      slider.value = String((i % 60) * 10 - 300);
+      slider.dispatchEvent(new Event('input'));
+    }
+  });
+  expect(await page.evaluate(() => (window as unknown as { rewrites: number }).rewrites)).toBe(before);
+  expect(page.url()).toMatch(/\?clip=metronome&style=rock$/);
+});
+
+test('a link opens exactly the set-up it was made from, whatever was remembered', async ({ page }) => {
+  await page.goto('/?clip=metronome&style=loop');
+  await page.getByLabel('Dancers').selectOption('3 in step'); // remembered...
+  await page.goto('/?shuffle=4&dancers=fill-canon'); // ...but a link says exactly what it wants
+  await expect(page.getByLabel('Dancers')).toHaveValue('fill-canon');
+  await expect(page.getByLabel('Style')).toHaveValue('auto'); // left out of the link: the default
+  await expect(page.getByLabel('Shuffle clips every')).toBeChecked();
+  await expect(page.locator('#shuffle-bars')).toHaveValue('4');
+  await expect.poll(async () => (await fred(page)).chorus).toEqual({ cols: 3, rows: 2, lag: 1 });
+});
+
+test('"Share link" copies a link to the set-up', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.goto('/?clip=metronome&dancers=fill');
+  await expect.poll(async () => (await fred(page)).clip).toBe('metronome');
+  const share = page.getByRole('button', { name: 'Share link' });
+  await share.click();
+  await expect(page.getByRole('button', { name: 'Link copied' })).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(page.url());
+  expect(page.url()).toMatch(/\?clip=metronome&dancers=fill$/);
+  await expect(share).toBeVisible({ timeout: 5_000 }); // its label comes back
+});
+
 test('the demo track plays with a credit, and he finds its beat', async ({ page }) => {
   test.setTimeout(60_000);
   await page.goto('/?clip=metronome');

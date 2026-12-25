@@ -24,6 +24,8 @@ import {
 import { clipBeatCount, clipTimeFor, speedRatio, type Mode } from './sync/choreo';
 import { ShuffleSchedule } from './sync/shuffle';
 import { initFullscreen } from './ui/fullscreen';
+import { initShare } from './ui/share';
+import { saveSettings, startingSettings, toLink, type Settings } from './ui/settings';
 import { initVersion } from './ui/version';
 import { initWakeLock } from './ui/wakeLock';
 import { drawFrameAt, extractFirstPlayable } from './video/frames';
@@ -63,9 +65,30 @@ const ui = {
   offset: $<HTMLInputElement>('offset'),
   offsetOut: $<HTMLOutputElement>('offset-out'),
   fullscreen: $<HTMLButtonElement>('fullscreen'),
+  share: $<HTMLButtonElement>('share'),
   credit: $('credit'),
   version: $('version'),
 };
+
+// ---------- settings ----------
+
+/** Where settings are remembered (null where the browser refuses storage). */
+const store = (() => {
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+})();
+/** A link's set-up, or what was remembered last time. */
+const initial = startingSettings(location.search, store, {
+  styles: STYLES.map((s) => s.id),
+  dancers: CHORUSES.map((c) => c.id),
+  bars: [...ui.shuffleBars.options].map((o) => Number(o.value)),
+});
+ui.shuffleBars.value = String(initial.bars);
+ui.offset.value = String(initial.offsetMs);
+ui.offsetOut.textContent = `${initial.offsetMs} ms`;
 
 /**
  * Frame width to decode at. Every frame is held uncompressed (width × height × 4
@@ -77,12 +100,12 @@ let engine: AudioEngine | null = null;
 const library = new ClipLibrary((srcs, onProgress) => extractFirstPlayable(srcs, { onProgress, maxWidth: DECODE_WIDTH }));
 const schedule = new ShuffleSchedule(parseInt(ui.shuffleBars.value, 10));
 /** The style picked in the menu, and the mode it resolves to on screen (Auto picks one as it goes). */
-let style: Style = 'auto';
+let style = initial.style as Style;
 let mode: Mode = 'pingpong';
 const auto = new AutoStyle();
-let offsetSec = 0;
+let offsetSec = initial.offsetMs / 1000;
 let shownFrame = -1;
-let chorus: Chorus = CHORUSES[0];
+let chorus: Chorus = CHORUSES.find((c) => c.id === initial.dancers) ?? CHORUSES[0];
 let grid: Grid = { cols: 1, rows: 1 };
 /** How the grid's panels are grouped: "Fill the screen" merges some into bigger panels at shuffle cuts. */
 let mosaic: Mosaic = singles(grid);
@@ -93,6 +116,7 @@ const canon = new Canon<Clip>();
 let clipTimes: number[] = [];
 let clipTime = 0;
 let customCount = 0;
+const CUSTOM_PREFIX = 'custom-';
 /** What was last drawn, so an unchanged picture isn't redrawn 60 times a second. */
 let drawn: { clip: Clip | null; times: number[] } = { clip: null, times: [] };
 /** Recent clip switches made by shuffle, and style changes made by Auto: for tests and debugging. */
@@ -250,6 +274,7 @@ async function choose(clip: Clip) {
     show(clip);
     schedule.restart(beatPosition());
     auto.restart();
+    remember();
   } else if (library.current) {
     ui.clip.value = library.current.id; // keep the menu in step with what's on screen
   }
@@ -289,7 +314,7 @@ ui.clipFile.addEventListener('change', () => {
   const file = ui.clipFile.files?.[0];
   if (!file) return;
   const clip: Clip = {
-    id: `custom-${++customCount}`,
+    id: `${CUSTOM_PREFIX}${++customCount}`,
     title: file.name,
     srcs: [URL.createObjectURL(file)],
     bpm: 120,
@@ -310,9 +335,11 @@ ui.shuffle.addEventListener('change', () => {
     setMosaic(singles(grid)); // big panels come and go with the cuts: none without them
   }
   library.setShuffling(ui.shuffle.checked);
+  remember();
 });
 ui.shuffleBars.addEventListener('change', () => {
   schedule.barsPerClip = parseInt(ui.shuffleBars.value, 10);
+  remember();
 });
 
 function setMosaic(m: Mosaic) {
@@ -345,12 +372,16 @@ function setStyle(s: Style) {
   else mode = s;
 }
 ui.mode.replaceChildren(...STYLES.map((s) => new Option(s.label, s.id, s.id === style, s.id === style)));
-ui.mode.addEventListener('change', () => setStyle(ui.mode.value as Style));
+ui.mode.addEventListener('change', () => {
+  setStyle(ui.mode.value as Style);
+  remember();
+});
 setStyle(style);
 ui.chorus.replaceChildren(...CHORUSES.map((c) => new Option(c.label, c.id, c === chorus, c === chorus)));
 ui.chorus.addEventListener('change', () => {
   chorus = CHORUSES.find((c) => c.id === ui.chorus.value) ?? CHORUSES[0];
   setMosaic(singles(grid)); // start afresh with individual panels (a new grid, if it changes, starts that way too)
+  remember();
 });
 ui.clipBpm.addEventListener('input', () => {
   const v = parseFloat(ui.clipBpm.value);
@@ -364,7 +395,39 @@ ui.clipFirstBeat.addEventListener('input', () => {
 ui.offset.addEventListener('input', () => {
   offsetSec = parseInt(ui.offset.value, 10) / 1000;
   ui.offsetOut.textContent = `${ui.offset.value} ms`;
+  remember();
 });
+
+/** The settings in use now. Your own videos aren't remembered: they only exist until the page closes. */
+function currentSettings(): Settings {
+  const clip = library.current;
+  return {
+    clip: clip && !clip.id.startsWith(CUSTOM_PREFIX) ? clip.id : null,
+    style,
+    dancers: chorus.id,
+    shuffle: ui.shuffle.checked,
+    bars: schedule.barsPerClip,
+    offsetMs: Math.round(offsetSec * 1000),
+  };
+}
+
+/** Remember the settings for next time, and keep the address a link to them (so it can be shared or bookmarked). */
+function remember() {
+  const s = currentSettings();
+  saveSettings(store, s);
+  // Only when the link changes: dragging the offset slider (not in links) would otherwise
+  // rewrite it dozens of times a second, and Safari refuses more than 100 times in 10 s.
+  const address = location.pathname + toLink(s) + location.hash;
+  if (address === location.pathname + location.search + location.hash) return;
+  try {
+    history.replaceState(history.state, '', address);
+  } catch {
+    // Refused for now: the next change tries again.
+  }
+}
+
+// The address is always a link to the current set-up (see remember), so that's what is shared.
+initShare(ui.share, touchOnly);
 
 initVersion(ui.version);
 
@@ -492,10 +555,9 @@ async function start() {
     setStatus(`Couldn't load the list of clips (${(err as Error).message}). Check your connection and reload the page.`);
     return;
   }
-  // ?clip=<id> picks a clip (used by the tests, and handy for sharing a link).
-  const wanted = library.clips.get(new URLSearchParams(location.search).get('clip') ?? '');
-  // Shuffle is on by default; a link to a particular clip starts with it off, so that clip stays on screen.
-  ui.shuffle.checked = !wanted;
+  // The clip from a link (?clip=<id>, which also turns shuffle off) or from last time.
+  const wanted = initial.clip ? library.clips.get(initial.clip) : undefined;
+  ui.shuffle.checked = initial.shuffle;
   requestAnimationFrame(frame);
   const first = wanted ?? library.clips.values().next().value;
   if (first) {
@@ -503,6 +565,7 @@ async function start() {
     await choose(first); // decode the first clip before the next one, so it appears as soon as possible
   }
   if (ui.shuffle.checked) library.setShuffling(true);
+  remember(); // tidy the address: e.g. a clip the list doesn't have any more is dropped
 }
 
 start();
