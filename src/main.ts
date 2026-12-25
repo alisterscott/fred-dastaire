@@ -1,8 +1,8 @@
 import { AudioEngine } from './audio/engine';
 import { openFile, openMic, openTabAudio, type AudioSource } from './audio/sources';
 import { MODES, clipTimeFor, speedRatio, type ClipTiming, type Mode } from './sync/choreo';
-import { ShuffleSchedule, pickNext } from './sync/shuffle';
-import { drawFrameAt, extractFirstPlayable, type FrameSet } from './video/frames';
+import { Rotation, ShuffleSchedule } from './sync/shuffle';
+import { disposeFrames, drawFrameAt, extractFirstPlayable, frameBytes, type FrameSet } from './video/frames';
 
 interface ClipEntry {
   id: string;
@@ -62,7 +62,11 @@ const ui = {
 
 let engine: AudioEngine | null = null;
 const library = new Map<string, Clip>();
+/** The clip on screen and the one planned next: the only two kept decoded. */
+const rotation = new Rotation<Clip>();
 let current: Clip | null = null;
+/** A clip picked by hand that is still decoding: kept even though it isn't current yet. */
+let choosing: Clip | null = null;
 const schedule = new ShuffleSchedule(parseInt(ui.shuffleBars.value, 10));
 let mode: Mode = 'pingpong';
 let offsetSec = 0;
@@ -122,6 +126,15 @@ const debug = {
   get decoded() {
     return [...library.values()].filter((c) => c.frames).map((c) => c.id);
   },
+  /** Memory held by decoded frames, in MB. */
+  get decodedMB() {
+    let bytes = 0;
+    for (const c of library.values()) if (c.frames) bytes += frameBytes(c.frames);
+    return Math.round(bytes / 1e6);
+  },
+  get planned() {
+    return rotation.planned?.id ?? null;
+  },
 };
 (window as unknown as { fred: typeof debug }).fred = debug;
 
@@ -179,19 +192,50 @@ function timingOf(clip: Clip): ClipTiming {
 function addClip(clip: Clip) {
   library.set(clip.id, clip);
   ui.clip.append(new Option(clip.title, clip.id));
+  rotation.pool = shufflePool();
 }
 
-/** Decode a clip's frames once; later calls reuse them. */
+/**
+ * Frame width to decode at. Every frame is held uncompressed (width × height × 4
+ * bytes), so devices reporting little memory get smaller frames.
+ */
+const DECODE_WIDTH = ((navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 8) <= 4 ? 360 : 480;
+
+/** Decode a clip's frames (reusing them if already decoded). */
 function decode(clip: Clip, onProgress?: (f: number) => void): Promise<FrameSet | undefined> {
   if (clip.frames) return Promise.resolve(clip.frames);
-  clip.loading ??= extractFirstPlayable(clip.srcs, { onProgress })
-    .then((set) => (clip.frames = set))
+  clip.loading ??= extractFirstPlayable(clip.srcs, { onProgress, maxWidth: DECODE_WIDTH })
+    .then((set) => {
+      clip.frames = set;
+      return set;
+    })
     .catch((err) => {
       setStatus((err as Error).message);
       return undefined;
     })
-    .finally(() => (clip.loading = undefined));
+    .finally(() => {
+      clip.loading = undefined;
+      prune(); // it may no longer be wanted by the time it finished
+    });
   return clip.loading;
+}
+
+/** Free the frames of every clip except the one on screen and the one planned next. */
+function prune() {
+  const keep = rotation.keep();
+  if (choosing) keep.add(choosing);
+  for (const clip of library.values()) {
+    if (clip.frames && !keep.has(clip)) {
+      disposeFrames(clip.frames);
+      clip.frames = undefined;
+    }
+  }
+}
+
+/** After any change of plan: free what's not needed and start decoding what's next. */
+function refreshPlan() {
+  prune();
+  if (rotation.planned) decode(rotation.planned);
 }
 
 /** Make `clip` the one on screen. Its frames must already be decoded. */
@@ -208,27 +252,24 @@ function show(clip: Clip) {
 
 /** Pick a clip by hand: decode it (with a progress overlay) and start it from its first beat. */
 async function choose(clip: Clip) {
+  choosing = clip;
   if (!clip.frames) {
     ui.loading.hidden = false;
     ui.loadingPct.textContent = '0%';
     await decode(clip, (f) => (ui.loadingPct.textContent = `${Math.round(f * 100)}%`));
     ui.loading.hidden = true;
   }
+  if (choosing !== clip) return; // another clip was picked while this one decoded
+  choosing = null;
   if (!clip.frames) return;
   show(clip);
   schedule.restart(beatPosition());
+  rotation.choose(clip, ui.shuffle.checked);
+  refreshPlan();
 }
 
 function shufflePool(): Clip[] {
   return [...library.values()].filter((c) => c.shuffle);
-}
-
-/** Decode every shuffle clip in the background, one at a time. */
-async function preloadShuffle() {
-  for (const clip of shufflePool()) {
-    if (!ui.shuffle.checked) return;
-    await decode(clip);
-  }
 }
 
 async function loadClipList() {
@@ -269,23 +310,22 @@ ui.clipFile.addEventListener('change', () => {
 });
 
 ui.shuffle.addEventListener('change', () => {
-  if (ui.shuffle.checked) {
-    schedule.restart(beatPosition());
-    preloadShuffle();
-  }
+  if (ui.shuffle.checked) schedule.restart(beatPosition());
+  rotation.plan(ui.shuffle.checked);
+  refreshPlan();
 });
 ui.shuffleBars.addEventListener('change', () => {
   schedule.barsPerClip = parseInt(ui.shuffleBars.value, 10);
 });
 
-/** At each segment boundary, cut to another decoded clip. */
+/** At each segment boundary, cut to the planned clip if it has finished decoding. */
 function shuffleStep(beatPos: number) {
   if (!ui.shuffle.checked || !schedule.advance(beatPos)) return;
-  const ready = shufflePool().filter((c) => c.frames);
-  const next = pickNext(ready, current);
-  if (next && next !== current) {
+  const next = rotation.advance((c) => !!c.frames);
+  if (next) {
     show(next);
     switches.push({ beat: schedule.segmentStart, id: next.id });
+    refreshPlan();
   }
 }
 

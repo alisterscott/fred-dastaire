@@ -143,29 +143,48 @@ test('ships the Fred Astaire clips, silent, with the duet as default', async ({ 
   await expect.poll(async () => (await page.evaluate(() => (window as unknown as { fred: { timing: { bpm: number } } }).fred.timing.bpm)), { timeout: 30_000 }).toBe(119.6);
 });
 
-type Debug = { switches: { beat: number; id: string }[]; decoded: string[]; clip: string | null };
+type Debug = { switches: { beat: number; id: string }[]; decoded: string[]; decodedMB: number; clip: string | null };
 const debugState = (page: Page) =>
   page.evaluate(() => {
     const f = (window as unknown as { fred: Debug }).fred;
-    return { switches: f.switches, decoded: f.decoded, clip: f.clip };
+    return { switches: f.switches, decoded: f.decoded, decodedMB: f.decodedMB, clip: f.clip };
   });
 
-test('shuffle cuts between the Fred clips exactly on bar lines', async ({ page }) => {
+test('shuffle cuts between clips on bar lines, keeping only two decoded at a time', async ({ page }) => {
   test.setTimeout(90_000);
   await page.goto('/?clip=metronome');
   await waitForClip(page);
+  const pool: string[] = await page.evaluate(async () => {
+    const list: { id: string; shuffle?: boolean }[] = await (await fetch('clips/clips.json')).json();
+    return list.filter((c) => c.shuffle !== false).map((c) => c.id);
+  });
+  expect(pool.length).toBeGreaterThanOrEqual(4);
+
   await page.locator('#shuffle-bars').selectOption('2'); // 2 bars = 8 beats = 4 s at 120 BPM
   await page.locator('#shuffle').check();
-  // Shuffle clips are decoded in the background; the test clip is left out.
-  await expect.poll(async () => (await debugState(page)).decoded.sort(), { timeout: 45_000 }).toEqual(['duet', 'metronome', 'solo']);
-
   await page.getByRole('button', { name: 'Microphone' }).click();
-  await expect.poll(async () => (await debugState(page)).switches.length, { timeout: 45_000 }).toBeGreaterThanOrEqual(3);
+
+  // Sample memory use while it shuffles: never more than the current and next clip.
+  let maxDecoded = 0;
+  let maxMB = 0;
+  await expect
+    .poll(
+      async () => {
+        const s = await debugState(page);
+        maxDecoded = Math.max(maxDecoded, s.decoded.length);
+        maxMB = Math.max(maxMB, s.decodedMB);
+        return s.switches.length;
+      },
+      { timeout: 60_000, intervals: [250] },
+    )
+    .toBeGreaterThanOrEqual(4);
+  expect(maxDecoded).toBeLessThanOrEqual(2);
+  expect(maxMB).toBeLessThan(400);
 
   const { switches, clip } = await debugState(page);
   for (const s of switches) expect(s.beat % 8).toBe(0); // on the 2-bar grid
   for (let i = 1; i < switches.length; i++) expect(switches[i].id).not.toBe(switches[i - 1].id); // never repeats
-  expect(new Set(switches.map((s) => s.id))).toEqual(new Set(['duet', 'solo']));
+  for (const s of switches) expect(pool).toContain(s.id); // the test clip is left out
   expect(clip).not.toBe('metronome');
   await expect(page.locator('#clip')).toHaveValue(clip!);
 });
@@ -200,6 +219,38 @@ test('the F shortcut does not fire while typing in a field', async ({ page }) =>
   await page.locator('#clip-bpm').focus();
   await page.keyboard.press('f');
   await expect(page.locator('body')).not.toHaveClass(/immersive/);
+});
+
+test('every clip is black and white, for a consistent look', async ({ page }) => {
+  await page.goto('/?clip=metronome');
+  const results = await page.evaluate(async () => {
+    const list: { id: string; src: string | string[]; shuffle?: boolean }[] = await (await fetch('clips/clips.json')).json();
+    const out: { id: string; maxChroma: number }[] = [];
+    for (const clip of list.filter((c) => c.shuffle !== false)) {
+      const video = document.createElement('video');
+      video.muted = true;
+      video.src = Array.isArray(clip.src) ? clip.src[0] : clip.src;
+      await new Promise((r) => video.addEventListener('loadeddata', r, { once: true }));
+      video.currentTime = video.duration / 2;
+      await new Promise((r) => video.addEventListener('seeked', r, { once: true }));
+      const c = document.createElement('canvas');
+      c.width = 160;
+      c.height = 120;
+      const g = c.getContext('2d')!;
+      g.drawImage(video, 0, 0, c.width, c.height);
+      const px = g.getImageData(0, 0, c.width, c.height).data;
+      // Largest difference between colour channels in any pixel: 0 for pure grey.
+      let maxChroma = 0;
+      for (let i = 0; i < px.length; i += 4) {
+        maxChroma = Math.max(maxChroma, Math.abs(px[i] - px[i + 1]), Math.abs(px[i + 1] - px[i + 2]), Math.abs(px[i] - px[i + 2]));
+      }
+      out.push({ id: clip.id, maxChroma });
+    }
+    return out;
+  });
+  expect(results.length).toBeGreaterThanOrEqual(8);
+  // A little allowance for video compression; colour footage scores far higher.
+  for (const r of results) expect(r.maxChroma, r.id).toBeLessThan(12);
 });
 
 test('style can be switched', async ({ page }) => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ShuffleSchedule, pickNext } from './shuffle';
+import { Rotation, ShuffleSchedule, pickNext } from './shuffle';
 import { rng } from '../test/synth';
 
 describe('ShuffleSchedule', () => {
@@ -77,5 +77,66 @@ describe('pickNext', () => {
   it('copes with one or zero clips', () => {
     expect(pickNext(['a'], 'a')).toBe('a');
     expect(pickNext([], 'a')).toBeNull();
+  });
+});
+
+describe('Rotation', () => {
+  const pool = ['a', 'b', 'c', 'd', 'e', 'f'];
+  const make = (seed = 3) => {
+    const r = new Rotation<string>(rng(seed));
+    r.pool = pool;
+    return r;
+  };
+
+  it('keeps at most two clips in memory however many there are', () => {
+    const r = make();
+    r.choose('a', true);
+    for (let i = 0; i < 100; i++) {
+      r.advance(() => true);
+      expect(r.keep().size).toBeLessThanOrEqual(2);
+      expect(r.keep()).toContain(r.current);
+    }
+  });
+
+  it('keeps only the current clip when not shuffling', () => {
+    const r = make();
+    r.choose('a', false);
+    expect(r.planned).toBeNull();
+    expect([...r.keep()]).toEqual(['a']);
+    expect(r.advance(() => true)).toBeNull();
+  });
+
+  it('only cuts to a clip once its frames are ready', () => {
+    const r = make();
+    r.choose('a', true);
+    const next = r.planned!;
+    expect(r.advance(() => false)).toBeNull();
+    expect(r.current).toBe('a');
+    expect(r.planned).toBe(next); // still waiting for the same one
+    expect(r.advance(() => true)).toBe(next);
+  });
+
+  it('plans a different clip from the one on screen, and visits them all', () => {
+    const r = make(11);
+    r.choose('a', true);
+    const seen = new Set<string>(['a']);
+    for (let i = 0; i < 60; i++) {
+      expect(r.planned).not.toBe(r.current);
+      seen.add(r.advance(() => true)!);
+    }
+    expect(seen.size).toBe(pool.length);
+  });
+
+  it('plans into the pool from a clip outside it (e.g. the test clip)', () => {
+    const r = make();
+    r.choose('metronome', true);
+    expect(pool).toContain(r.planned);
+  });
+
+  it('has nothing to plan with a single clip', () => {
+    const r = new Rotation<string>();
+    r.pool = ['a'];
+    r.choose('a', true);
+    expect(r.planned).toBeNull();
   });
 });
