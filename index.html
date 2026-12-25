@@ -14,10 +14,11 @@
     </header>
 
     <main>
-      <section class="stage">
+      <section class="stage" id="stage">
         <canvas id="screen" width="640" height="480" aria-label="Dance clip synced to the music"></canvas>
         <div id="loading" class="overlay" hidden>Loading clip… <span id="loading-pct">0%</span></div>
         <div id="status" class="overlay status" role="status"></div>
+        <div class="exit-hint" aria-hidden="true">Press Esc or double-click to exit full screen</div>
       </section>
 
       <section class="readout" aria-label="Tempo">
@@ -25,6 +26,7 @@
         <div><span class="label">Speed</span> <output id="speed">--</output></div>
         <div><span class="label">Beat</span> <span id="beat" class="beat"></span></div>
         <div class="meter"><span class="label">Input</span> <meter id="level" min="0" max="120" value="0"></meter></div>
+        <button id="fullscreen" type="button" aria-pressed="false" title="Full screen (F)">Full screen</button>
       </section>
 
       <section class="controls">
@@ -44,6 +46,13 @@
           <label class="button" for="clip-file">Load your own video</label>
           <input id="clip-file" type="file" accept="video/*" hidden />
           <label>Style <select id="mode"></select></label>
+          <label><input id="shuffle" type="checkbox" /> Shuffle clips every
+            <select id="shuffle-bars" aria-label="Bars per clip">
+              <option value="2">2</option>
+              <option value="4">4</option>
+              <option value="8" selected>8</option>
+              <option value="16">16</option>
+            </select> bars</label>
         </fieldset>
 
         <fieldset>

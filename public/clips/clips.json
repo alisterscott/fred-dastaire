@@ -21,6 +21,7 @@
     "src": ["clips/metronome.webm", "clips/metronome.mp4"],
     "bpm": 120,
     "firstBeat": 0,
+    "shuffle": false,
     "credit": "Placeholder clip: the ball hits the floor on every beat."
   }
 ]

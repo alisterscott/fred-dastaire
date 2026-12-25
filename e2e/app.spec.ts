@@ -59,12 +59,19 @@ test('locks on to 120 BPM from the microphone and dances', async ({ page }) => {
   // Clip tempo is also 120, so speed should read ~1.00×.
   await expect(page.locator('#speed')).toHaveText(/^(0\.9[89]|1\.0[012])×$/);
 
-  // The clip is being scrubbed: beat count rises and frames change.
+  // The clip is being scrubbed: once the phase has settled after lock-on, beats
+  // advance at ~2 per second of *audio* time (measured on the page's own clock,
+  // so a busy test machine doesn't skew it) and the frame on screen changes.
+  const beatAt = () => page.evaluate(() => (window as unknown as { fred: { beatAt: { beat: number; time: number } } }).fred.beatAt);
+  await page.waitForTimeout(3000);
   const a = await fred(page);
-  await page.waitForTimeout(1000);
+  const t0 = await beatAt();
+  await page.waitForTimeout(3000);
+  const t1 = await beatAt();
   const b = await fred(page);
-  expect(b.beat - a.beat).toBeGreaterThan(1.5); // ~2 beats per second
-  expect(b.beat - a.beat).toBeLessThan(2.5);
+  const beatsPerSecond = (t1.beat - t0.beat) / (t1.time - t0.time);
+  expect(beatsPerSecond).toBeGreaterThan(1.85);
+  expect(beatsPerSecond).toBeLessThan(2.15);
   expect(b.frame).not.toBe(a.frame);
 
   // Gaps between drum hits must not be mistaken for silence.
@@ -134,6 +141,65 @@ test('ships the Fred Astaire clips, silent, with the duet as default', async ({ 
   await expect(page.locator('#credit')).toContainText('Second Chorus');
   await page.locator('#clip').selectOption('solo');
   await expect.poll(async () => (await page.evaluate(() => (window as unknown as { fred: { timing: { bpm: number } } }).fred.timing.bpm)), { timeout: 30_000 }).toBe(119.6);
+});
+
+type Debug = { switches: { beat: number; id: string }[]; decoded: string[]; clip: string | null };
+const debugState = (page: Page) =>
+  page.evaluate(() => {
+    const f = (window as unknown as { fred: Debug }).fred;
+    return { switches: f.switches, decoded: f.decoded, clip: f.clip };
+  });
+
+test('shuffle cuts between the Fred clips exactly on bar lines', async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.goto('/?clip=metronome');
+  await waitForClip(page);
+  await page.locator('#shuffle-bars').selectOption('2'); // 2 bars = 8 beats = 4 s at 120 BPM
+  await page.locator('#shuffle').check();
+  // Shuffle clips are decoded in the background; the test clip is left out.
+  await expect.poll(async () => (await debugState(page)).decoded.sort(), { timeout: 45_000 }).toEqual(['duet', 'metronome', 'solo']);
+
+  await page.getByRole('button', { name: 'Microphone' }).click();
+  await expect.poll(async () => (await debugState(page)).switches.length, { timeout: 45_000 }).toBeGreaterThanOrEqual(3);
+
+  const { switches, clip } = await debugState(page);
+  for (const s of switches) expect(s.beat % 8).toBe(0); // on the 2-bar grid
+  for (let i = 1; i < switches.length; i++) expect(switches[i].id).not.toBe(switches[i - 1].id); // never repeats
+  expect(new Set(switches.map((s) => s.id))).toEqual(new Set(['duet', 'solo']));
+  expect(clip).not.toBe('metronome');
+  await expect(page.locator('#clip')).toHaveValue(clip!);
+});
+
+test('full screen hides the controls and fills the window with the dance', async ({ page }) => {
+  await page.goto('/?clip=metronome');
+  await waitForClip(page);
+  const body = page.locator('body');
+
+  await page.getByRole('button', { name: 'Full screen' }).click();
+  await expect(body).toHaveClass(/immersive/);
+  for (const sel of ['header', '.readout', '.controls', 'footer']) await expect(page.locator(sel)).toBeHidden();
+  await expect(page.locator('.exit-hint')).toBeVisible();
+  const box = (await page.locator('#screen').boundingBox())!;
+  const view = page.viewportSize()!;
+  expect(box.width).toBeGreaterThanOrEqual(view.width - 1);
+  expect(box.height).toBeGreaterThanOrEqual(view.height - 1);
+
+  await page.keyboard.press('Escape');
+  await expect(body).not.toHaveClass(/immersive/);
+  await expect(page.locator('.controls')).toBeVisible();
+
+  // Keyboard shortcut in, double-click out.
+  await page.keyboard.press('f');
+  await expect(body).toHaveClass(/immersive/);
+  await page.locator('#stage').dblclick();
+  await expect(body).not.toHaveClass(/immersive/);
+});
+
+test('the F shortcut does not fire while typing in a field', async ({ page }) => {
+  await page.goto('/?clip=metronome');
+  await page.locator('#clip-bpm').focus();
+  await page.keyboard.press('f');
+  await expect(page.locator('body')).not.toHaveClass(/immersive/);
 });
 
 test('style can be switched', async ({ page }) => {

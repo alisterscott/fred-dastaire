@@ -65,4 +65,14 @@ describe('BeatClock', () => {
     clock.advance(10.5);
     expect(clock.position).toBe(p);
   });
+
+  it('keeps time through a stalled frame instead of falling behind', () => {
+    // Regression: dt was capped at 0.25 s, so a 0.6 s stall lost beats that
+    // phase correction then had to make up with a visible speed-up.
+    const clock = new BeatClock();
+    run(clock, 120, 0, 4);
+    const before = clock.position;
+    clock.advance(4.6); // no frames for 0.6 s
+    expect(clock.position - before).toBeCloseTo(1.2, 1); // 0.6 s at 2 beats/s
+  });
 });
