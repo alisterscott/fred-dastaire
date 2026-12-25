@@ -89,7 +89,7 @@
   },
   {
     "id": "metronome",
-    "title": "Metronome (test clip)",
+    "title": "Metronome",
     "src": [
       "clips/metronome.webm",
       "clips/metronome.mp4"
@@ -97,6 +97,7 @@
     "bpm": 120,
     "firstBeat": 0,
     "shuffle": false,
+    "group": "Test",
     "credit": "Placeholder clip: the ball hits the floor on every beat."
   }
 ]

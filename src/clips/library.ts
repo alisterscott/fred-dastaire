@@ -24,6 +24,8 @@ export interface ClipEntry {
   credit?: string;
   /** Include in shuffle (default true). */
   shuffle?: boolean;
+  /** Heading to list the clip under in the clip menu, e.g. "Test". Default: none, at the top. */
+  group?: string;
 }
 
 /** A clip in the library: its settings, plus its frames once decoded. */

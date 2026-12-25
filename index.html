@@ -45,8 +45,9 @@
           <label>Clip <select id="clip"></select></label>
           <button id="clip-file-button" type="button">Load your own video</button>
           <input id="clip-file" type="file" accept="video/*" hidden />
-          <label>Style <select id="mode"></select></label>
-          <label><input id="shuffle" type="checkbox" /> Shuffle clips every
+          <label>Style <select id="mode" aria-describedby="mode-hint"></select></label>
+          <p class="hint" id="mode-hint"></p>
+          <label><input id="shuffle" type="checkbox" checked /> Shuffle clips every
             <select id="shuffle-bars" aria-label="Bars per clip">
               <option value="2">2</option>
               <option value="4">4</option>
