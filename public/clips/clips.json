@@ -36,6 +36,18 @@
     "energy": 67
   },
   {
+    "id": "solo-for-goddard",
+    "title": "Astaire: dancing for Goddard",
+    "src": [
+      "clips/solo-for-goddard.mp4",
+      "clips/solo-for-goddard.webm"
+    ],
+    "bpm": 99.8,
+    "firstBeat": 0.159,
+    "credit": "Fred Astaire and Paulette Goddard in <i>Second Chorus</i> (1940). Public domain in the US. Source: <a href=\"https://archive.org/details/second-chorus-1940_202501\">Internet Archive</a>.",
+    "energy": 12
+  },
+  {
     "id": "solo",
     "title": "Astaire: solo with the orchestra",
     "src": [
@@ -72,6 +84,30 @@
     "energy": 53.1
   },
   {
+    "id": "hat-stand-2",
+    "title": "Astaire: hat-stand, later",
+    "src": [
+      "clips/rw-hat-stand-2.mp4",
+      "clips/rw-hat-stand-2.webm"
+    ],
+    "bpm": 77,
+    "firstBeat": 0.187,
+    "credit": "Fred Astaire in <i>Royal Wedding</i> (1951). Public domain in the US. Source: <a href=\"https://archive.org/details/royal-wedding-1951\">Internet Archive</a>.",
+    "energy": 72.3
+  },
+  {
+    "id": "gym",
+    "title": "Astaire: gym workout",
+    "src": [
+      "clips/rw-gym.mp4",
+      "clips/rw-gym.webm"
+    ],
+    "bpm": 82,
+    "firstBeat": 0.161,
+    "credit": "Fred Astaire in <i>Royal Wedding</i> (1951). Public domain in the US. Source: <a href=\"https://archive.org/details/royal-wedding-1951\">Internet Archive</a>.",
+    "energy": 26.3
+  },
+  {
     "id": "ceiling",
     "title": "Astaire: dancing on the ceiling",
     "src": [
@@ -84,6 +120,18 @@
     "energy": 13.8
   },
   {
+    "id": "up-the-wall",
+    "title": "Astaire: up the wall",
+    "src": [
+      "clips/rw-up-the-wall.mp4",
+      "clips/rw-up-the-wall.webm"
+    ],
+    "bpm": 140.6,
+    "firstBeat": 0.425,
+    "credit": "Fred Astaire in <i>Royal Wedding</i> (1951). Public domain in the US. Source: <a href=\"https://archive.org/details/royal-wedding-1951\">Internet Archive</a>.",
+    "energy": 17.1
+  },
+  {
     "id": "vaudeville",
     "title": "Astaire & Powell: vaudeville",
     "src": [
@@ -94,6 +142,54 @@
     "firstBeat": 0.178,
     "credit": "Fred Astaire and Jane Powell in <i>Royal Wedding</i> (1951). Public domain in the US. Source: <a href=\"https://archive.org/details/royal-wedding-1951\">Internet Archive</a>.",
     "energy": 65.3
+  },
+  {
+    "id": "vaudeville-steps",
+    "title": "Astaire & Powell: vaudeville steps",
+    "src": [
+      "clips/rw-vaudeville-steps.mp4",
+      "clips/rw-vaudeville-steps.webm"
+    ],
+    "bpm": 123.7,
+    "firstBeat": 0.249,
+    "credit": "Fred Astaire and Jane Powell in <i>Royal Wedding</i> (1951). Public domain in the US. Source: <a href=\"https://archive.org/details/royal-wedding-1951\">Internet Archive</a>.",
+    "energy": 48.2
+  },
+  {
+    "id": "every-night",
+    "title": "Astaire & Powell: Every Night at Seven",
+    "src": [
+      "clips/rw-seven.mp4",
+      "clips/rw-seven.webm"
+    ],
+    "bpm": 139.5,
+    "firstBeat": 0.033,
+    "credit": "Fred Astaire and Jane Powell in <i>Royal Wedding</i> (1951). Public domain in the US. Source: <a href=\"https://archive.org/details/royal-wedding-1951\">Internet Archive</a>.",
+    "energy": 50.3
+  },
+  {
+    "id": "every-night-steps",
+    "title": "Astaire & Powell: Every Night at Seven, side by side",
+    "src": [
+      "clips/rw-seven-steps.mp4",
+      "clips/rw-seven-steps.webm"
+    ],
+    "bpm": 140.3,
+    "firstBeat": 0.146,
+    "credit": "Fred Astaire and Jane Powell in <i>Royal Wedding</i> (1951). Public domain in the US. Source: <a href=\"https://archive.org/details/royal-wedding-1951\">Internet Archive</a>.",
+    "energy": 44.1
+  },
+  {
+    "id": "haiti",
+    "title": "Astaire & Powell: I Left My Hat in Haiti",
+    "src": [
+      "clips/rw-haiti.mp4",
+      "clips/rw-haiti.webm"
+    ],
+    "bpm": 131.5,
+    "firstBeat": 0.161,
+    "credit": "Fred Astaire and Jane Powell in <i>Royal Wedding</i> (1951). Public domain in the US. Source: <a href=\"https://archive.org/details/royal-wedding-1951\">Internet Archive</a>.",
+    "energy": 30.9
   },
   {
     "id": "metronome",

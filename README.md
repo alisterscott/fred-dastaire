@@ -98,8 +98,10 @@ The key idea is that one music beat always advances the clip by one beat of the 
 
 The current clips are each cut from a single unbroken camera take, so scrubbing never jumps across a cut. They come from two public-domain films on the Internet Archive:
 
-- [*Second Chorus*](https://archive.org/details/second-chorus-1940_202501) (1940): the Astaire–Goddard swing duet (three clips from one long take, ~97–100 BPM) and Astaire's solo with the orchestra (two clips; the band speeds up from ~115 to ~127 BPM).
-- [*Royal Wedding*](https://archive.org/details/royal-wedding-1951) (1951), converted from colour to black and white to match: the hat-stand dance (77 BPM, checked by eye: his steps match the music best at this tempo), dancing on the ceiling (120 BPM) and the vaudeville duet with Jane Powell (127 BPM).
+- [*Second Chorus*](https://archive.org/details/second-chorus-1940_202501) (1940): the Astaire–Goddard swing duet (three clips from one long take, ~97–100 BPM), Astaire dancing for Goddard in the rehearsal room (100 BPM), and his solo with the orchestra (two clips; the band speeds up from ~115 to ~127 BPM).
+- [*Royal Wedding*](https://archive.org/details/royal-wedding-1951) (1951), converted from colour to black and white to match: two clips each of "Every Night at Seven" with Jane Powell (~140 BPM), the gym dance (with the hat-stand at 77 BPM, checked by eye: his steps match the music best at this tempo; and with the exercise machine at 82 BPM), dancing on the ceiling (120 BPM, and climbing up the wall at 141 BPM) and the vaudeville duet with Powell (127 and 124 BPM), and one of "I Left My Hat in Haiti" (132 BPM).
+
+To find more: `ffmpeg -i film.mp4 -vf "select='gt(scene,0.2)',showinfo" -f null -` lists the camera cuts, so you can pick a stretch inside one take (check the clip again afterwards: a cut can hide below the threshold). Measure `clip-tempo` over its first and last 6 seconds too: if they differ by more than a BPM or two, the band is drifting and another stretch will sync better.
 
 The demo track is ["Hillbilly Swing"](https://incompetech.com/music/royalty-free/mp3-royaltyfree/Hillbilly%20Swing.mp3) by Kevin MacLeod ([incompetech.com](https://incompetech.com)), licensed under [Creative Commons: By Attribution 4.0](https://creativecommons.org/licenses/by/4.0/), re-encoded at 128 kbps without its cover art (`public/audio/hillbilly-swing.mp3`). It was picked from eleven of his swing and jazz tracks because the tempo tracker locks on to its 145 BPM within seconds and holds it; the page credits it while it plays.
 
