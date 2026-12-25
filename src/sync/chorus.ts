@@ -98,17 +98,29 @@ export interface ChorusLayout {
   /** Canvas size. */
   width: number;
   height: number;
-  /** Part of each frame to show: from sx, sw pixels wide (full height). */
+  /** Part of each frame to show: from sx (when not following the dancer), sw pixels wide (full height). */
   sx: number;
   sw: number;
   /** Where each dancer goes on the canvas, and how big, in reading order. */
   tiles: { dx: number; dy: number; dw: number; dh: number }[];
 }
 
-export function chorusLayout(frameWidth: number, frameHeight: number, grid: Grid, mosaic: Mosaic = singles(grid)): ChorusLayout {
+/**
+ * Canvas size, and where each dancer goes. A single dancer on a screen narrower
+ * than the film (a phone held upright, in full screen: pass its aspect) shows an
+ * upright slice of the frame that fills it; the slice follows the dancer.
+ */
+export function chorusLayout(
+  frameWidth: number,
+  frameHeight: number,
+  grid: Grid,
+  mosaic: Mosaic = singles(grid),
+  screenAspect: number | null = null,
+): ChorusLayout {
   const { cols, rows } = grid;
   if (cols * rows <= 1) {
-    return { width: frameWidth, height: frameHeight, sx: 0, sw: frameWidth, tiles: [{ dx: 0, dy: 0, dw: frameWidth, dh: frameHeight }] };
+    const sw = screenAspect !== null && screenAspect < frameWidth / frameHeight ? Math.round(frameHeight * screenAspect) : frameWidth;
+    return { width: sw, height: frameHeight, sx: Math.round((frameWidth - sw) / 2), sw, tiles: [{ dx: 0, dy: 0, dw: sw, dh: frameHeight }] };
   }
   const sw = Math.round(frameWidth * CROP);
   const gap = Math.max(1, Math.round(frameWidth * GAP));

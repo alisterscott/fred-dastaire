@@ -20,6 +20,8 @@ export interface FrameSet {
   height: number;
   /** How it was decoded. */
   via: 'webcodecs' | 'video';
+  /** Where the dancer is in each frame (0..1 across), once worked out: see focus.ts. */
+  focus?: Float32Array;
 }
 
 export interface ExtractOptions {

@@ -28,6 +28,7 @@ import { initShare } from './ui/share';
 import { saveSettings, startingSettings, toLink, type Settings } from './ui/settings';
 import { initVersion } from './ui/version';
 import { initWakeLock } from './ui/wakeLock';
+import { cropStart, findDancer } from './video/focus';
 import { decodeWidth, drawFrameAt, extractFirstPlayable } from './video/frames';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -95,9 +96,15 @@ const deviceMemory = (navigator as Navigator & { deviceMemory?: number }).device
 let engine: AudioEngine | null = null;
 // The width is read as each clip starts decoding: after switching to "Fill the screen",
 // clips decode sharper from the next one on.
-const library = new ClipLibrary((srcs, onProgress) =>
-  extractFirstPlayable(srcs, { onProgress, maxWidth: decodeWidth({ deviceMemory, fillTheScreen: chorus.grid === 'fill' }) }),
-);
+const library = new ClipLibrary(async (srcs, onProgress) => {
+  const set = await extractFirstPlayable(srcs, { onProgress, maxWidth: decodeWidth({ deviceMemory, fillTheScreen: chorus.grid === 'fill' }) });
+  // Find the dancer in the background, so crops can follow him (they stay centred until then).
+  findDancer(set).then(
+    (focus) => (set.focus = focus),
+    (err) => console.warn("Couldn't find the dancer:", err),
+  );
+  return set;
+});
 const schedule = new ShuffleSchedule(parseInt(ui.shuffleBars.value, 10));
 /** The style picked in the menu, and the mode it resolves to on screen (Auto picks one as it goes). */
 let style = initial.style as Style;
@@ -114,6 +121,8 @@ let layout: ChorusLayout = chorusLayout(1, 1, grid);
 const canon = new Canon<Clip>();
 /** Each dancer's clip time this frame (the leader's first). */
 let clipTimes: number[] = [];
+/** Where each dancer's crop starts in the frame this frame (following the dancer). */
+let cropStarts: number[] = [];
 let clipTime = 0;
 let customCount = 0;
 const CUSTOM_PREFIX = 'custom-';
@@ -251,7 +260,7 @@ function sizeCanvas(clip: Clip | null = library.current) {
     grid = nextGrid;
     mosaic = singles(grid); // a merged layout doesn't carry over to a different grid
   }
-  const next = chorusLayout(width, height, grid, mosaic);
+  const next = chorusLayout(width, height, grid, mosaic, screenAspect);
   if (JSON.stringify(next) === JSON.stringify(layout)) return; // unchanged: keep the picture
   layout = next;
   if (canvas.width !== layout.width || canvas.height !== layout.height) {
@@ -464,7 +473,13 @@ function frame() {
     clipTimes = chorusTimes(layout.tiles.length, chorus.lag, beatPos, current, clipTime, canon, timing.firstBeat);
     if (current !== drawn.clip || clipTimes.some((t, k) => t !== drawn.times[k])) {
       const frames = current.frames;
-      const areas = layout.tiles.map((t) => ({ sx: layout.sx, sw: layout.sw, ...t }));
+      const { focus } = frames;
+      const areas = layout.tiles.map((t, k) => ({
+        ...t,
+        sw: layout.sw,
+        sx: focus && layout.sw < frames.width ? cropStart(focus, clipTimes[k], frames.fps, frames.width, layout.sw) : layout.sx,
+      }));
+      cropStarts = areas.map((a) => a.sx);
       shownFrame = drawFrameAt(g, frames, clipTimes[0], areas[0]);
       for (let k = 1; k < areas.length; k++) drawFrameAt(g, frames, clipTimes[k], areas[k]);
       drawn = { clip: current, times: clipTimes };
@@ -514,6 +529,9 @@ function snapshot() {
     /** The panels: top-left cell and size (2 = a merged 2 × 2 block), in reading order. */
     mosaic: mosaic.map((p) => ({ ...p })),
     mosaicChanges: mosaicChanges.slice(),
+    /** Where each dancer's crop starts in the frame (px), and whether it's following him yet. */
+    cropStarts: cropStarts.slice(),
+    following: !!current?.frames?.focus,
     /** Each dancer's clip time, the leader's first. */
     clipTimes: clipTimes.slice(),
     canvas: { width: canvas.width, height: canvas.height },
