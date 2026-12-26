@@ -6,7 +6,7 @@
  * the audio-clock time it describes.
  */
 
-import { OnsetDetector } from './onset';
+import { BeatSignals } from './onset';
 import { ByteSpectrum } from './spectrum';
 
 /** FFT size, as the AnalyserNode used before (2048: ~43 ms at 48 kHz). */
@@ -26,8 +26,10 @@ const PROFILE_BINS = BAND_EDGES[BAND_EDGES.length - 1];
 export interface SoundFrame {
   /** Audio-clock time (s) of the middle of the sound analysed. */
   time: number;
-  /** Onset strength, roughly 0..1. */
+  /** Onset strength, roughly 0..1: how sharply the sound rose, for finding the tempo. */
   onset: number;
+  /** Onset strength with the bass weighted, roughly 0..1, for where the beats fall (on the kick drum, not the hi-hats). */
+  accent: number;
   /** Level, 0..255 (average of the lower spectrum). */
   level: number;
   /** Mean square of the samples (power). */
@@ -88,7 +90,7 @@ export function bandLevel(spectrum: ArrayLike<number>, bins: number): number {
 export class SoundAnalyser {
   private readonly spectrum = new ByteSpectrum(FFT_SIZE);
   private readonly bins = new Uint8Array(PROFILE_BINS);
-  private readonly onsets = new OnsetDetector();
+  private readonly onsets = new BeatSignals();
   /** The last FFT_SIZE samples, oldest first (a ring buffer, unrolled for each analysis). */
   private readonly ring = new Float32Array(FFT_SIZE);
   private readonly window = new Float32Array(FFT_SIZE);
@@ -132,6 +134,6 @@ export class SoundAnalyser {
     }
     const spectrum = this.spectrum.compute(this.window, PROFILE_BINS, this.bins);
     const lower = spectrum.subarray(0, LEVEL_BINS); // (the onset detector is tuned on these)
-    return { time, onset: this.onsets.push(lower), level: bandLevel(lower, LEVEL_BINS), power: power / FFT_SIZE, bands: bandProfile(spectrum) };
+    return { time, ...this.onsets.push(lower), level: bandLevel(lower, LEVEL_BINS), power: power / FFT_SIZE, bands: bandProfile(spectrum) };
   }
 }

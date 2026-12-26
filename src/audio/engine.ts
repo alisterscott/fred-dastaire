@@ -8,7 +8,7 @@
  * frame instead (as before): that misses beats when the page stalls.
  */
 
-import { OnsetDetector } from './onset';
+import { BeatSignals } from './onset';
 import type { AudioSource } from './sources';
 import { FFT_SIZE, FrameQueue, LEVEL_BINS, bandLevel, bandProfile, type SoundFrame } from './analysis';
 import workletUrl from './soundWorklet?worker&url';
@@ -30,7 +30,7 @@ const NEW_SONG_SILENCE = 1.5;
 export class AudioEngine {
   readonly ctx: AudioContext;
   readonly analyser: AnalyserNode;
-  readonly onsets = new OnsetDetector();
+  readonly onsets = new BeatSignals();
   readonly tempo = new TempoTracker();
   readonly clock = new BeatClock();
   /** How loud the music is now against its loud parts, for the Auto style. */
@@ -146,7 +146,7 @@ export class AudioEngine {
         const lower = this.spectrum.subarray(0, LEVEL_BINS);
         this.take({
           time: now,
-          onset: this.onsets.push(lower),
+          ...this.onsets.push(lower),
           level: bandLevel(lower, LEVEL_BINS),
           power: meanSquare(this.waveform),
           bands: bandProfile(this.spectrum),
@@ -176,7 +176,7 @@ export class AudioEngine {
     this.level = heldLevel(this.level, frame.level, dt, LEVEL_DECAY);
     // Silence isn't a quiet passage: only music counts towards loudness.
     if (this.level >= SILENCE_LEVEL) this.energy.push(frame.power, dt);
-    this.tempo.addSample(frame.time, frame.onset);
+    this.tempo.addSample(frame.time, frame.onset, frame.accent);
     // Sections only make sense in beats, so only while following a tempo.
     const { clock } = this;
     if (clock.bpm > 0 && clock.drive > 0.5 && this.level >= SILENCE_LEVEL) {

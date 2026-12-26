@@ -3,7 +3,8 @@
  *
  * Feed it (time, strength) samples at any irregular rate (e.g. once per animation
  * frame). It resamples the last few seconds onto a uniform grid, finds the beat
- * period by autocorrelation, then finds where the beats fall with a comb filter.
+ * period by autocorrelation, then finds where the beats fall with a comb filter
+ * (on a second, accent signal if given).
  *
  * Choosing the period is where trackers go wrong on real music: a swing beat
  * splits into three, so 2/3 or 4/3 of the tempo is periodic too, and double and
@@ -67,6 +68,7 @@ export class TempoTracker {
   readonly opts: TempoOptions;
   private times: number[] = [];
   private values: number[] = [];
+  private accents: number[] = [];
   /** The period (grid samples) found last time, or null. */
   private lastPeriod: number | null = null;
   /** A different tempo winning on its own merits: its lag, and since when (sample time). */
@@ -76,11 +78,16 @@ export class TempoTracker {
     this.opts = { ...DEFAULT_TEMPO_OPTIONS, ...opts };
   }
 
-  addSample(time: number, strength: number): void {
+  /**
+   * One onset sample: `strength` for finding the tempo, and `accent` (if different) for where the beats fall.
+   * (See BeatSignals: the tempo is heard best in whole bands, the beats' places on the kick drum.)
+   */
+  addSample(time: number, strength: number, accent = strength): void {
     const last = this.times[this.times.length - 1];
     if (last !== undefined && time <= last) return; // ignore out-of-order samples
     this.times.push(time);
     this.values.push(strength);
+    this.accents.push(accent);
     // Drop history older than the window (plus a little slack for interpolation).
     const cutoff = time - this.opts.windowSec - 1;
     let drop = 0;
@@ -88,12 +95,14 @@ export class TempoTracker {
     if (drop > 0) {
       this.times.splice(0, drop);
       this.values.splice(0, drop);
+      this.accents.splice(0, drop);
     }
   }
 
   reset(): void {
     this.times = [];
     this.values = [];
+    this.accents = [];
     this.lastPeriod = null;
     this.challenger = null;
   }
@@ -177,7 +186,7 @@ export class TempoTracker {
     const zeroLag = energy / n;
     const confidence = clamp(ac[bestLag] / zeroLag, 0, 1);
 
-    const beatIndex = findBeatPhase(env, period);
+    const beatIndex = findBeatPhase(detrend(resample(this.times, this.accents, start, end, gridHz)), period);
     return { bpm, beatTime: start + beatIndex / gridHz, confidence };
   }
 }

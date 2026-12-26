@@ -91,6 +91,27 @@ function follow(tracker: TempoTracker, samples: { t: number; v: number }[]): { t
   return found;
 }
 
+describe('TempoTracker with an accent signal', () => {
+  it('finds the tempo from the onsets, but puts the beats where the accents are', () => {
+    // Loud off-beats (hi-hats between the kicks) in the onsets; only the kicks in the accents.
+    const beat = (t: number, at: number) => (((t * 2 + at) % 1) < 0.05 ? 1 : 0);
+    const plain = new TempoTracker();
+    const accented = new TempoTracker();
+    for (let i = 0; i < 600; i++) {
+      const t = i / 60;
+      const kick = beat(t, 0);
+      const hat = beat(t, 0.5);
+      plain.addSample(t, kick + 1.2 * hat);
+      accented.addSample(t, kick + 1.2 * hat, kick);
+    }
+    const onKick = (e: { bpm: number; beatTime: number }) => phaseError(e.beatTime, 0, e.bpm) < 0.1;
+    expect(plain.estimate()!.bpm).toBeCloseTo(120, 0);
+    expect(onKick(plain.estimate()!)).toBe(false); // (on the hi-hats)
+    expect(accented.estimate()!.bpm).toBeCloseTo(120, 0);
+    expect(onKick(accented.estimate()!)).toBe(true);
+  });
+});
+
 describe('TempoTracker over time', () => {
   it('hears a swung beat at its own tempo, not half of it', () => {
     // Kick on 1 and 3, a weaker snare on 2 and 4, and a swung off-beat two thirds of the way through each beat
