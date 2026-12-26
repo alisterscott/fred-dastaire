@@ -29,7 +29,7 @@ describe('ByteSpectrum (as AnalyserNode.getByteFrequencyData)', () => {
 });
 
 describe('FrameQueue', () => {
-  const frame = (time: number): SoundFrame => ({ time, onset: 0, level: 0, power: 0, bands: [] });
+  const frame = (time: number): SoundFrame => ({ time, onset: 0, accent: 0, level: 0, power: 0, bands: [] });
 
   it('hands over what arrived, oldest first, then is empty', () => {
     const q = new FrameQueue();

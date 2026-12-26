@@ -10,7 +10,7 @@
  * Blackman window, converted to 0..255 dB values like AnalyserNode, ~60 times a second.
  */
 import { execFileSync } from 'node:child_process';
-import { OnsetDetector } from '../src/audio/onset';
+import { BeatSignals } from '../src/audio/onset';
 import { TempoTracker } from '../src/sync/tempo';
 
 const RATE = 44100;
@@ -37,7 +37,7 @@ const window = Float32Array.from({ length: FFT }, (_, i) => {
   return 0.42 - 0.5 * Math.cos(a) + 0.08 * Math.cos(2 * a);
 });
 
-const onsets = new OnsetDetector();
+const signals = new BeatSignals();
 const tempo = new TempoTracker({ windowSec: Number(duration) });
 const re = new Float64Array(FFT);
 const im = new Float64Array(FFT);
@@ -55,7 +55,8 @@ for (let pos = 0; pos + FFT <= samples.length; pos += HOP) {
     bytes[k] = Math.max(0, Math.min(255, Math.round(((db - MIN_DB) / (MAX_DB - MIN_DB)) * 255)));
   }
   // Time of the centre of the analysis window, as the app does.
-  tempo.addSample((pos + FFT / 2) / RATE, onsets.push(bytes));
+  const { onset, accent } = signals.push(bytes);
+  tempo.addSample((pos + FFT / 2) / RATE, onset, accent);
 }
 
 const est = tempo.estimate();

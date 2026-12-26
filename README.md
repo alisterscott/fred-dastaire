@@ -12,7 +12,7 @@ npm run dev        # http://localhost:5173
 Pick a music source:
 
 - **Demo track**: plays a royalty-free swing track that comes with the site, on a loop. The quickest way to see it working, on any device.
-- **Microphone**: hold your laptop near the speakers.
+- **Microphone**: hold your laptop or phone near the speakers. Nearer is better, but it copes with a small speaker across a quiet room. (There's no sensitivity setting: the beat is found from how sharply the sound rises, in decibels, so turning the volume up or down changes little; noise and echo matter more.)
 - **Tab / system audio**: play SoundCloud, YouTube or Spotify in another tab, press the button, choose that tab and turn on *Share tab audio*. This works in Chrome and Edge on desktop. Windows can share all system audio.
 - **Audio file**: plays a local file through the page.
 
@@ -45,16 +45,17 @@ Add `#stats` to the address (e.g. `https://alisterscott.github.io/fred-dastaire/
 ## How it works
 
 ```
-audio source ─► AudioWorklet ─► OnsetDetector ─► TempoTracker ─► BeatClock ─► choreography ─► frame on canvas
-  (demo/mic/     (spectrum on     (spectral flux)   (BPM + phase)   (smooth beat   (beat → clip     (pre-decoded,
-   tab/file)      audio thread)                                      position)      time)            cross-faded)
+audio source ─► AudioWorklet ─► BeatSignals ─► TempoTracker ─► BeatClock ─► choreography ─► frame on canvas
+  (demo/mic/     (spectrum on     (onsets: in    (BPM + phase)   (smooth beat   (beat → clip     (pre-decoded,
+   tab/file)      audio thread)    bands, and                      position)      time)            cross-faded)
+                                   bass-weighted)
 ```
 
 | File | Role |
 | --- | --- |
 | [src/audio/sources.ts](src/audio/sources.ts) | Demo-track, mic, tab-audio and file inputs |
 | [src/audio/soundWorklet.ts](src/audio/soundWorklet.ts), [analysis.ts](src/audio/analysis.ts), [spectrum.ts](src/audio/spectrum.ts) | Analyse every sample on the browser's audio thread, which keeps going when the page is busy: a spectrum every ~16 ms (computed as an AnalyserNode does), its onset strength, level, power and profile (the level in 7 bands up to ~12 kHz), each with its audio-clock time. The page picks them up each animation frame, so a stalling phone can't make it miss beats. (Where the worklet can't load, the page reads an AnalyserNode instead.) |
-| [src/audio/onset.ts](src/audio/onset.ts) | Turns each spectrum frame into an onset strength, weighted towards the kick drum |
+| [src/audio/onset.ts](src/audio/onset.ts) | Turns each spectrum frame into two onset strengths: how much whole bands rose, for finding the tempo (room noise through a microphone averages out over a band), and a bin-by-bin one weighted towards the kick drum, for where the beats fall |
 | [src/audio/engine.ts](src/audio/engine.ts) | Connects the source to the analysis, and feeds its results to the tempo tracker, beat clock and Auto style |
 | [src/sync/tempo.ts](src/sync/tempo.ts) | Finds BPM (autocorrelation, checked against twice the beat length, and holding on to the last tempo unless another keeps winning) and where the beats fall (comb filter) |
 | [src/sync/beatClock.ts](src/sync/beatClock.ts) | Smooth beat counter that never jumps backwards and eases to a stop in silence |
