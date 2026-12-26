@@ -15,6 +15,12 @@ export const FFT_SIZE = 2048;
 export const HOP = 768;
 /** Bins used for the level and onsets (bass to ~6 kHz at 48 kHz). */
 export const LEVEL_BINS = 256;
+/** Held spectrum level (0..255) below which input counts as silence. */
+export const SILENCE_LEVEL = 4;
+/** Per-second decay of the held level, so gaps between beats aren't mistaken for silence. */
+export const LEVEL_DECAY = 0.4;
+/** How often (s) to re-run tempo estimation. */
+export const ESTIMATE_INTERVAL = 0.15;
 /**
  * Where the bands of the sound's profile start and end, in bins (each ~23 Hz at
  * 48 kHz): bass, low and high mids, presence and treble, up to ~12 kHz. Roughly
@@ -136,4 +142,14 @@ export class SoundAnalyser {
     const lower = spectrum.subarray(0, LEVEL_BINS); // (the onset detector is tuned on these)
     return { time, ...this.onsets.push(lower), level: bandLevel(lower, LEVEL_BINS), power: power / FFT_SIZE, bands: bandProfile(spectrum) };
   }
+}
+
+/** When the silence now going on began, or null while there is sound. */
+export function silenceSince(since: number | null, level: number, now: number): number | null {
+  return level >= SILENCE_LEVEL ? null : (since ?? now);
+}
+
+/** Peak-hold level meter: jumps up instantly, decays slowly. */
+export function heldLevel(prev: number, current: number, dt: number, decayPerSec: number): number {
+  return Math.max(current, prev * Math.pow(decayPerSec, dt));
 }

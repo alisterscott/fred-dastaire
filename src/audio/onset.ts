@@ -35,8 +35,8 @@ const POWER = Float64Array.from({ length: 256 }, (_, b) => 10 ** ((b * 70) / 255
  * roughly 0..1). Through a microphone, room noise makes every quiet bin jitter by
  * several dB from one spectrum to the next, which a bin-by-bin detector can't tell
  * from a drum hit; summed over a band, the jitter averages out and the beat stands
- * out. (Measured on 28 tracks played through a simulated phone across a room: on the
- * right tempo, or double or half it, 88% of the time instead of 39%.)
+ * out. (Measured with npm run tempo-score, on 28 tracks played through a simulated phone
+ * across a room: on the right tempo, or double or half it, 88% of the time instead of 39%.)
  */
 export class BandOnsetDetector {
   private prev: Float64Array | null = null;

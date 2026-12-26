@@ -119,6 +119,33 @@ npm run test:all   # all of the above, plus the build
 
 The end-to-end tests feed generated click tracks (100 and 120 BPM) into Chrome as a fake microphone and as a file. They check that the page finds the tempo, that the dancer's beats line up with the music's beats (within 0.1 beat), and that it stops when the music stops.
 
+### Tuning the beat tracking on real music
+
+Click tracks are easy; real songs are where a beat tracker goes wrong. `npm run tempo-score` follows 28 tracks of swing, funk, dub, ska, electronic, rock and metal (75–178 BPM, by Kevin MacLeod, [incompetech.com](https://incompetech.com), CC BY 4.0) exactly as the app does, and scores how well the dancer keeps time. It plays them straight, and as a phone would hear them through a speaker: a Bluetooth speaker nearby (*near*), a phone or laptop's own speaker (*tinny*), and across a noisy room (*far*). Run it before and after changing [onset.ts](src/audio/onset.ts), [tempo.ts](src/sync/tempo.ts) or [beatClock.ts](src/sync/beatClock.ts), and compare:
+
+```sh
+npm run tempo-score                                     # every track, every room (about 3 minutes the first time)
+npm run tempo-score -- --rooms clean,far --style swing --detail   # some of them, with a row per track
+npm run tempo-score -- --tempo '{"challengeSec":2}'     # try other tracker (or --clock) options
+```
+
+For each room it gives:
+
+- **Right tempo**: the share of the time on the listed tempo, or double or half it (either looks right when dancing), and exactly on it.
+- **Flips**: jumps in the tempo followed (fewer is steadier).
+- **Off the beat**: tracks where the dancer's beats fall between the bass hits rather than on them, with how clearly (-1: exactly between; near 0: no clear relation).
+
+The tracks download into `tempo-tracks/` (ignored by git) the first time, and each room's spectra are cached there (about 550 MB in all), so later runs take seconds. After changing the spectrum itself, add `--fresh`. As of December 2026 it scores:
+
+| Room | Right tempo (exactly) | Flips | Off the beat |
+|---|---|---|---|
+| clean | 89% (73%) | 113 | Fuzzball Parade (-0.01) |
+| near | 90% (74%) | 111 | 4 tracks, all near 0 but Smooth Lovin (-0.09) |
+| tinny | 87% (73%) | 128 | 3 tracks, all near 0 but Smooth Lovin (-0.07) |
+| far | 88% (73%) | 114 | Awesome Call (-0.02) |
+
+*Funin and Sunin* is never "found": the tracker hears 108 BPM all the way through, and its listing of 120 may be wrong.
+
 ## Deploying
 
 The site is fully static. [.github/workflows/ci.yml](.github/workflows/ci.yml) runs all tests on every push and pull request, and deploys `main` to GitHub Pages when they pass. To turn it on, push to GitHub and set **Settings → Pages → Source** to **GitHub Actions**.

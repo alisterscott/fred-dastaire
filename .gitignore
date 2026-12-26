@@ -6,3 +6,5 @@ playwright-report/
 source-video/
 .DS_Store
 e2e/fixtures/*.wav
+# The tempo bench's tracks and cached spectra (npm run tempo-score downloads them).
+tempo-tracks/
