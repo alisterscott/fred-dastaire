@@ -49,6 +49,25 @@ canvas {
   filter: sepia(0.15) contrast(1.05);
 }
 
+/* The picture drawn at the screen's resolution (see upscale.ts), laid exactly over the canvas the clips are drawn on. */
+.upscaled {
+  display: none;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+}
+
+.stage.upscaling .upscaled {
+  display: block;
+}
+
+.stage.upscaling #screen {
+  opacity: 0;
+}
+
 /* Soft vignette like an old projector. */
 .stage::after {
   content: '';

@@ -32,11 +32,17 @@ import { initVersion } from './ui/version';
 import { initWakeLock } from './ui/wakeLock';
 import { cropStart, findDancer } from './video/focus';
 import { decodeWidth, drawFrameAt, extractFirstPlayable } from './video/frames';
+import { Upscaler, upscaledSize } from './video/upscale';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
 const canvas = $<HTMLCanvasElement>('screen');
 const g = canvas.getContext('2d')!;
+/** Draws the canvas at the screen's resolution, sharper than the browser's stretching (null without WebGL). */
+const upscaler = Upscaler.create($<HTMLCanvasElement>('upscaled'));
+/** Screen pixels the upscaler draws at, or null while the browser stretches the canvas itself. */
+let upscale: { width: number; height: number } | null = null;
+let upscaleStale = true;
 const ui = {
   stage: $('stage'),
   bpm: $<HTMLOutputElement>('bpm'),
@@ -97,10 +103,10 @@ ui.offsetOut.textContent = `${initial.offsetMs} ms`;
 const deviceMemory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory;
 
 let engine: AudioEngine | null = null;
-// The width is read as each clip starts decoding: after switching to "Fill the screen",
-// clips decode sharper from the next one on.
+// The width is read as each clip starts decoding: after going full screen or switching to
+// "Fill the screen", clips decode sharper from the next one on.
 const library = new ClipLibrary(async (srcs, onProgress) => {
-  const set = await extractFirstPlayable(srcs, { onProgress, maxWidth: decodeWidth({ deviceMemory, fillTheScreen: chorus.grid === 'fill' }) });
+  const set = await extractFirstPlayable(srcs, { onProgress, maxWidth: decodeWidth({ deviceMemory, fillTheScreen: chorus.grid === 'fill', fullScreen: fullscreen.isImmersive() }) });
   // Find the dancer in the background, so crops can follow him (they stay centred until then).
   findDancer(set).then(
     (focus) => (set.focus = focus),
@@ -266,7 +272,7 @@ function sizeCanvas(clip: Clip | null = library.current) {
     mosaic = singles(grid); // a merged layout doesn't carry over to a different grid
   }
   const next = chorusLayout(width, height, grid, mosaic, screenAspect);
-  if (JSON.stringify(next) === JSON.stringify(layout)) return; // unchanged: keep the picture
+  if (JSON.stringify(next) === JSON.stringify(layout)) return sizeUpscale(); // unchanged: keep the picture
   layout = next;
   if (canvas.width !== layout.width || canvas.height !== layout.height) {
     canvas.width = layout.width; // (resizing clears the canvas)
@@ -275,8 +281,22 @@ function sizeCanvas(clip: Clip | null = library.current) {
     g.clearRect(0, 0, canvas.width, canvas.height); // a new mosaic: clear the old panels' edges from the gaps
   }
   drawn = { clip: null, times: [] };
+  sizeUpscale();
 }
 window.addEventListener('resize', () => sizeCanvas());
+
+/**
+ * Whether, and at what size, to draw the picture through the upscaler, for the canvas as it's now shown: in full
+ * screen, where each film pixel is several screen pixels across. (In the page it's enlarged too little to matter.)
+ */
+function sizeUpscale() {
+  const box = ui.stage.getBoundingClientRect();
+  const next = upscaler && fullscreen.isImmersive() ? upscaledSize(canvas.width, canvas.height, box.width, box.height, window.devicePixelRatio || 1) : null;
+  if (JSON.stringify(next) === JSON.stringify(upscale)) return;
+  upscale = next;
+  upscaleStale = true;
+  ui.stage.classList.toggle('upscaling', upscale !== null);
+}
 
 /** Pick a clip by hand: decode it (with a progress overlay) and start it from its first beat. */
 async function choose(clip: Clip) {
@@ -558,7 +578,12 @@ function frame(now: number) {
       shownFrame = drawFrameAt(g, frames, clipTimes[0], areas[0]);
       for (let k = 1; k < areas.length; k++) drawFrameAt(g, frames, clipTimes[k], areas[k]);
       drawn = { clip: current, times: clipTimes };
+      upscaleStale = true;
     }
+  }
+  if (upscaler && upscale && upscaleStale) {
+    upscaler.draw(canvas, upscale.width, upscale.height);
+    upscaleStale = false;
   }
 
   setText(ui.bpm, live ? bpm.toFixed(1) : '--');
@@ -595,6 +620,8 @@ function snapshot() {
     clip: current?.id ?? null,
     planned: library.planned?.id ?? null,
     frameCount: current?.frames?.frames.length ?? 0,
+    /** Screen pixels the picture is drawn at through the upscaler, or null if the browser stretches the canvas. */
+    upscaled: upscale,
     /** Size the clip on screen was decoded at. */
     frameSize: current?.frames ? { width: current.frames.width, height: current.frames.height } : null,
     /** How the clip on screen was decoded: 'webcodecs' or 'video'. */
