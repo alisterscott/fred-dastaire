@@ -95,7 +95,7 @@ test('decodes with WebCodecs where the browser can: no <video> element needed (i
 
 test('WebCodecs and <video> decoding give the same frames, in the same order', async ({ page }) => {
   test.setTimeout(60_000);
-  const frames = [0, 1, 2, 3, 7, 13, 50, 121, 200, 238, 239];
+  const frames = [0, 1, 2, 3, 7, 13, 50, 121, 200, 237, 238, 239];
   await page.goto('/?clip=duet');
   test.skip(!(await hasWebCodecs(page)), "this browser's WebCodecs can't decode H.264");
   await expect.poll(async () => (await fred(page)).frameCount, { timeout: 30_000 }).toBe(240);
@@ -108,15 +108,16 @@ test('WebCodecs and <video> decoding give the same frames, in the same order', a
   expect((await fred(page)).decodedVia).toBe('video');
   const viaVideo = await thumbnails(page, frames);
 
-  const last = frames.length - 1;
-  for (let i = 0; i < last; i++) {
+  // The clips use B-frames, so the decoder holds back up to two frames (has_b_frames=2), and seeking a <video>
+  // to one of the last two frames can show the frame before (on GitHub's Linux runners, 238 for 239 and 237
+  // for 238). Allow that for those two, and only that.
+  const lastTwo = frames.length - 2;
+  for (let i = 0; i < frames.length; i++) {
+    const same = difference(viaWebCodecs[i], viaVideo[i]);
     // Same frame: nearly identical (scaling may differ a little).
-    expect(difference(viaWebCodecs[i], viaVideo[i]), `frame ${frames[i]}`).toBeLessThan(4);
+    if (i < lastTwo) expect(same, `frame ${frames[i]}`).toBeLessThan(4);
+    else expect(Math.min(same, difference(viaWebCodecs[i - 1], viaVideo[i])), `frame ${frames[i]} (or the one before)`).toBeLessThan(4);
   }
-  // Except that seeking a <video> right to the end of a clip can land a frame early on some
-  // machines (on GitHub's Linux runners, frame 239 came out as 238): allow that, and only that.
-  const lastMatches = [last, last - 1].map((k) => difference(viaWebCodecs[k], viaVideo[last]));
-  expect(Math.min(...lastMatches), 'last frame (or the one before)').toBeLessThan(4);
   // And frames a few apart really do differ, so the comparison means something.
   expect(difference(viaWebCodecs[4], viaVideo[6])).toBeGreaterThan(8);
 });
