@@ -402,6 +402,83 @@ test('full screen hides the controls and fills the window with the dance', async
   await expect(body).not.toHaveClass(/immersive/);
 });
 
+test.describe('on a phone held upright', () => {
+  test.use({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 3 });
+
+  /** The picture on a canvas, as a tiny 12 × 24 greyscale image (0..255 each). */
+  const shrink = (page: Page, id: string) =>
+    page.evaluate((id) => {
+      const small = document.createElement('canvas');
+      small.width = 12;
+      small.height = 24;
+      const g = small.getContext('2d')!;
+      g.drawImage(document.getElementById(id) as HTMLCanvasElement, 0, 0, 12, 24);
+      const { data } = g.getImageData(0, 0, 12, 24);
+      return Array.from({ length: 12 * 24 }, (_, i) => (data[i * 4] + data[i * 4 + 1] + data[i * 4 + 2]) / 3);
+    }, id);
+
+  test('full screen draws the dancer at the screen\'s resolution, sharper than stretching the film', async ({ page }) => {
+    await page.goto('/?clip=duet');
+    await expect.poll(async () => (await fred(page)).frameCount, { timeout: 30_000 }).toBeGreaterThan(0);
+    await page.evaluate(() => document.getElementById('fullscreen')!.click());
+    await expect(page.locator('body')).toHaveClass(/immersive/);
+
+    // A slice of the film the shape of the screen, drawn at twice the screen's CSS pixels.
+    await expect.poll(async () => (await fred(page)).upscaled?.height ?? 0).toBeGreaterThan(1680);
+    const s = await fred(page);
+    expect(s.canvas.height).toBeLessThan(500); // (film pixels)
+    expect(s.upscaled!.width / s.upscaled!.height).toBeCloseTo(s.canvas.width / s.canvas.height, 2);
+    await expect(page.locator('#upscaled')).toBeVisible();
+    await expect(page.locator('#screen')).toHaveCSS('opacity', '0');
+
+    // The same picture, the right way up, with detail in it.
+    const film = await shrink(page, 'screen');
+    const shown = await shrink(page, 'upscaled');
+    expect(difference(film, shown)).toBeLessThan(6);
+    const mean = shown.reduce((a, v) => a + v, 0) / shown.length;
+    expect(Math.sqrt(shown.reduce((a, v) => a + (v - mean) ** 2, 0) / shown.length)).toBeGreaterThan(10);
+
+    // Back in the page, the browser stretches it again: it's enlarged too little there to be worth the work.
+    await page.keyboard.press('Escape');
+    await expect(page.locator('body')).not.toHaveClass(/immersive/);
+    await expect.poll(async () => (await fred(page)).upscaled).toBeNull();
+    await expect(page.locator('#screen')).toHaveCSS('opacity', '1');
+  });
+
+  test("without WebGL, the browser stretches the film as before", async ({ page }) => {
+    await page.addInitScript(() => {
+      const getContext = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, type: string, ...rest: unknown[]) {
+        return type === 'webgl' ? null : (getContext as (...a: unknown[]) => unknown).call(this, type, ...rest);
+      } as typeof getContext;
+    });
+    await page.goto('/?clip=duet');
+    await expect.poll(async () => (await fred(page)).frameCount, { timeout: 30_000 }).toBeGreaterThan(0);
+    await page.evaluate(() => document.getElementById('fullscreen')!.click());
+    await expect(page.locator('body')).toHaveClass(/immersive/);
+    expect((await fred(page)).upscaled).toBeNull();
+    await expect(page.locator('#upscaled')).toBeHidden();
+    await expect(page.locator('#screen')).toHaveCSS('opacity', '1');
+  });
+});
+
+test('in full screen, clips decode at their full size for a sharper picture', async ({ page }) => {
+  await page.goto('/?clip=duet');
+  await expect.poll(async () => (await fred(page)).frameCount, { timeout: 30_000 }).toBeGreaterThan(0);
+  expect((await fred(page)).frameSize?.width).toBe(480);
+  await page.keyboard.press('f');
+  await expect(page.locator('body')).toHaveClass(/immersive/);
+  // From the next clip on.
+  await page.evaluate(() => {
+    const select = document.getElementById('clip') as HTMLSelectElement;
+    select.value = 'solo';
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await expect.poll(async () => (await fred(page)).clip, { timeout: 30_000 }).toBe('solo');
+  await expect.poll(async () => (await fred(page)).frameCount, { timeout: 30_000 }).toBeGreaterThan(0);
+  expect((await fred(page)).frameSize?.width).toBe(640);
+});
+
 test('the F shortcut does not fire while typing in a field', async ({ page }) => {
   await page.goto('/?clip=metronome');
   await page.locator('#clip-bpm').focus();

@@ -193,13 +193,15 @@ export async function extractFirstPlayable(srcs: string[], opts: Partial<Extract
 
 /**
  * Frame width to decode at. Every frame is held uncompressed (width × height × 4
- * bytes), so this trades sharpness for memory: the clips' full 640 px for "Fill
- * the screen", whose big panels show each pixel twice the size; 480 otherwise;
- * and 360 on devices that report little memory.
+ * bytes), so this trades sharpness for memory: the clips' full 640 px in full
+ * screen (a phone held upright shows a slice of the frame the height of the
+ * screen, each film pixel ~5 screen pixels across) and for "Fill the screen",
+ * whose big panels show each pixel twice the size; 480 in the page; and 360 on
+ * devices that report little memory.
  */
-export function decodeWidth({ deviceMemory, fillTheScreen }: { deviceMemory?: number; fillTheScreen: boolean }): number {
+export function decodeWidth({ deviceMemory, fillTheScreen, fullScreen = false }: { deviceMemory?: number; fillTheScreen: boolean; fullScreen?: boolean }): number {
   if (deviceMemory !== undefined && deviceMemory <= 4) return 360;
-  return fillTheScreen ? 640 : 480;
+  return fillTheScreen || fullScreen ? 640 : 480;
 }
 
 /** Which frames to show for a time, and how much to blend towards the next one. */

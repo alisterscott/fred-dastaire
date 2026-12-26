@@ -23,6 +23,12 @@ describe('decodeWidth', () => {
     expect(decodeWidth({ deviceMemory: 8, fillTheScreen: false })).toBe(480);
   });
 
+  it('decodes the full 640 px in full screen, where each film pixel is shown several screen pixels across', () => {
+    expect(decodeWidth({ deviceMemory: 8, fillTheScreen: false, fullScreen: true })).toBe(640);
+    expect(decodeWidth({ fillTheScreen: false, fullScreen: true })).toBe(640);
+    expect(decodeWidth({ deviceMemory: 4, fillTheScreen: false, fullScreen: true })).toBe(360);
+  });
+
   it("assumes enough memory where the browser doesn't say (Safari, Firefox)", () => {
     expect(decodeWidth({ fillTheScreen: true })).toBe(640);
     expect(decodeWidth({ fillTheScreen: false })).toBe(480);
