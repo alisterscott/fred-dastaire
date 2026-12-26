@@ -32,6 +32,8 @@ import { SectionDetector } from '../sync/sections';
 /** Silence (s) after which the next music is a new song: the tempo tracker forgets the last one's tempo.
  *  (Counted once the held level has fallen away, a few seconds after the music stops.) */
 const NEW_SONG_SILENCE = 1.5;
+/** The longest the recorded music can be held back (s): more than the sync offset's range. */
+const MAX_RECORDING_DELAY = 1;
 
 export class AudioEngine {
   readonly ctx: AudioContext;
@@ -63,6 +65,9 @@ export class AudioEngine {
   private newSection: number | null = null;
   /** When the input went silent (audio-clock time), or null while there's sound. */
   private silentSince: number | null = null;
+  /** The music on its way to recordings (through a delay, then a stream): made for the first one, and fed every source from then on. */
+  private recordIn: DelayNode | null = null;
+  private recordOut: MediaStreamAudioDestinationNode | null = null;
 
   constructor() {
     this.ctx = new AudioContext({ latencyHint: 'interactive' });
@@ -109,8 +114,33 @@ export class AudioEngine {
     await this.workletReady;
     this.stop();
     src.node.connect(this.worklet ?? this.analyser);
+    if (this.recordIn) src.node.connect(this.recordIn);
     this.source = src;
     return src;
+  }
+
+  /** The music, whatever the source, as a stream to record (silent until some is connected). */
+  recordingAudio(): MediaStream {
+    if (!this.recordIn || !this.recordOut) {
+      this.recordIn = this.ctx.createDelay(MAX_RECORDING_DELAY);
+      this.recordOut = this.ctx.createMediaStreamDestination();
+      this.recordIn.connect(this.recordOut);
+      this.source?.node.connect(this.recordIn);
+    }
+    void this.ctx.resume(); // (called from a click: the audio may not have started yet)
+    return this.recordOut.stream;
+  }
+
+  /**
+   * Hold back the recorded music (s), to stay in step with the dancer where the sync offset holds him back to make up
+   * for slow speakers (e.g. Bluetooth): the recording hears the music before the speakers play it.
+   */
+  get recordingDelay(): number {
+    return this.recordIn?.delayTime.value ?? 0;
+  }
+
+  setRecordingDelay(sec: number): void {
+    if (this.recordIn) this.recordIn.delayTime.value = Math.min(Math.max(sec, 0), MAX_RECORDING_DELAY);
   }
 
   stop(): void {

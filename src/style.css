@@ -218,6 +218,16 @@ button[aria-pressed='true'] {
   color: var(--accent);
 }
 
+/* Recording: a red dot, as on a camera. */
+#record[aria-pressed='true']::before {
+  content: '';
+  display: inline-block;
+  width: 0.6em;
+  height: 0.6em;
+  margin-right: 0.4em;
+  border-radius: 50%;
+  background: #d9443a;
+}
 button:disabled {
   opacity: 0.4;
   cursor: default;

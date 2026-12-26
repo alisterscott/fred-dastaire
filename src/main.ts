@@ -25,6 +25,7 @@ import { clipBeatCount, clipTimeFor, speedRatio, type Mode } from './sync/choreo
 import { wantedEnergy, type Energy } from './sync/energyMatch';
 import { ShuffleSchedule, cutsAtSection } from './sync/shuffle';
 import { initFullscreen } from './ui/fullscreen';
+import { Recording, canRecord, clockTime, download, pickFormat } from './ui/recorder';
 import { initShare } from './ui/share';
 import { SessionStats, statsLines, type StatsReading } from './ui/stats';
 import { saveSettings, startingSettings, toLink, type Settings } from './ui/settings';
@@ -76,6 +77,7 @@ const ui = {
   offsetOut: $<HTMLOutputElement>('offset-out'),
   fullscreen: $<HTMLButtonElement>('fullscreen'),
   share: $<HTMLButtonElement>('share'),
+  record: $<HTMLButtonElement>('record'),
   credit: $('credit'),
   version: $('version'),
 };
@@ -462,6 +464,7 @@ ui.clipFirstBeat.addEventListener('input', () => {
 ui.offset.addEventListener('input', () => {
   offsetSec = parseInt(ui.offset.value, 10) / 1000;
   ui.offsetOut.textContent = `${ui.offset.value} ms`;
+  keepRecordingInStep();
   remember();
 });
 
@@ -497,6 +500,56 @@ function remember() {
 initShare(ui.share, touchOnly);
 
 initVersion(ui.version);
+
+// ---------- recording ----------
+
+/** The recording being made, if any. */
+let recording: Recording | null = null;
+
+// On a computer only, like sharing tab audio (see touchOnly above).
+ui.record.hidden = !canRecord(touchOnly);
+ui.record.addEventListener('click', () => (recording ? finishRecording() : startRecording()));
+
+function startRecording() {
+  const format = pickFormat((t) => MediaRecorder.isTypeSupported(t));
+  if (!format) return;
+  engine ??= new AudioEngine(); // records silence until some music is connected
+  try {
+    const audio = engine.recordingAudio();
+    keepRecordingInStep();
+    recording = new Recording(canvas, audio, format);
+  } catch (err) {
+    setStatus(`Couldn't start recording: ${(err as Error).message}`);
+    return;
+  }
+  ui.record.setAttribute('aria-pressed', 'true');
+}
+
+/** Stop recording, and download the video. */
+async function finishRecording() {
+  const rec = recording;
+  if (!rec) return;
+  recording = null;
+  ui.record.setAttribute('aria-pressed', 'false');
+  setText(ui.record, 'Record');
+  const video = await rec.stop();
+  if (video.size) download(video, rec.name);
+  if (rec.error) setStatus(`The recording stopped: ${rec.error}${video.size ? ' (what was recorded has been saved)' : ''}`);
+  else if (!video.size) setStatus('Nothing was recorded.');
+}
+
+/** The sync offset holds the dancer back (negative) for slow speakers, which the recording doesn't go through: hold its music back too. */
+function keepRecordingInStep() {
+  engine?.setRecordingDelay(-offsetSec);
+}
+
+/** Each frame: copy the picture into the recording (every frame, so the video's frame rate is steady even while he stands still). */
+function recordStep() {
+  if (!recording) return;
+  if (recording.due) return void finishRecording();
+  recording.draw(canvas);
+  setText(ui.record, `Stop recording ${clockTime(recording.seconds)}`);
+}
 
 // ---------- session stats ----------
 
@@ -592,6 +645,7 @@ function frame(now: number) {
   const level = Math.round(engine?.level ?? 0);
   if (ui.level.value !== level) ui.level.value = level;
 
+  recordStep();
   if (live && statusKind === 'hint') setStatus('');
   else if (!engine?.source && current && statusKind === 'none') setStatus(HINT_IDLE, 'hint');
   recordStats(now, performance.now() - workStart, live, bpm);
@@ -652,6 +706,10 @@ function snapshot() {
     /** Memory held by decoded frames, in MB. */
     decodedMB: Math.round(library.decodedBytes() / 1e6),
     status: { text: ui.status.textContent ?? '', kind: statusKind },
+    /** Seconds recorded so far, or null when not recording. */
+    recording: recording ? Math.floor(recording.seconds) : null,
+    /** How long (s) the recorded music is held back, to match a negative sync offset. */
+    recordingDelay: engine?.recordingDelay ?? 0,
     stats: stats.summary(performance.now()),
   };
 }

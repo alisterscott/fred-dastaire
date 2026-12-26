@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import type { FredDebug, FredState } from '../src/main';
 
@@ -497,13 +498,16 @@ test("in a browser that can't share tab audio, the button is disabled and says w
   await expect(page.locator('#tab-hint')).toBeVisible();
 });
 
-test("on a phone (touch only), where tab audio can't be shared even if the browser claims it can, the button is disabled", async ({ page }) => {
-  await page.addInitScript(() => {
-    // A touch screen with no mouse or trackpad, as on an iPhone (whose Safari does have getDisplayMedia).
+/** Pretend to be a touch screen with no mouse or trackpad, as on an iPhone (whose Safari does have getDisplayMedia). */
+const pretendTouchOnly = (page: Page) =>
+  page.addInitScript(() => {
     const real = window.matchMedia.bind(window);
     window.matchMedia = (q: string) =>
       q === '(any-pointer: fine)' ? ({ ...real(q), matches: false, media: q } as MediaQueryList) : real(q);
   });
+
+test("on a phone (touch only), where tab audio can't be shared even if the browser claims it can, the button is disabled", async ({ page }) => {
+  await pretendTouchOnly(page);
   await page.goto('/?clip=metronome');
   const tab = page.getByRole('button', { name: 'Tab / system audio' });
   await expect(tab).toBeDisabled();
@@ -515,6 +519,52 @@ test('tab audio is offered where the browser can share it', async ({ page }) => 
   await page.goto('/?clip=metronome');
   await expect(page.getByRole('button', { name: 'Tab / system audio' })).toBeEnabled();
   await expect(page.locator('#tab-hint')).toBeHidden();
+});
+
+// ---------- recording ----------
+
+test('records the dancing and the music to a video file, which downloads when you stop', async ({ page }) => {
+  await openWithMetronome(page);
+  await page.getByRole('button', { name: 'Demo track' }).click();
+  const record = page.getByRole('button', { name: 'Record' });
+  await record.click();
+  await expect(record).toHaveText(/Stop recording 0:0\d/);
+  await expect(record).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(async () => (await fred(page)).recording, { timeout: 10_000 }).toBeGreaterThanOrEqual(2);
+
+  const downloading = page.waitForEvent('download');
+  await record.click();
+  const file = await downloading;
+  expect(file.suggestedFilename()).toMatch(/^fred-dastaire-\d{4}-\d\d-\d\d-\d{4}\.mp4$/);
+  await expect(record).toHaveText('Record');
+  expect((await fred(page)).recording).toBeNull();
+
+  // An MP4 with a picture and a sound track.
+  const bytes = await readFile(await file.path());
+  expect(bytes.length).toBeGreaterThan(20_000);
+  expect(bytes.subarray(4, 8).toString('latin1')).toBe('ftyp');
+  expect(bytes.includes('vide'), 'a video track').toBe(true);
+  expect(bytes.includes('soun'), 'a sound track').toBe(true);
+});
+
+test("the recording's music is held back to match a sync offset that holds the dancer back for slow speakers", async ({ page }) => {
+  await openWithMetronome(page);
+  await page.locator('#offset').fill('-200');
+  await page.getByRole('button', { name: 'Record' }).click();
+  await expect.poll(async () => (await fred(page)).recordingDelay).toBeCloseTo(0.2);
+  await page.locator('#offset').fill('-100'); // changed while recording
+  await expect.poll(async () => (await fred(page)).recordingDelay).toBeCloseTo(0.1);
+  await page.locator('#offset').fill('50'); // ahead: nothing to hold back
+  await expect.poll(async () => (await fred(page)).recordingDelay).toBe(0);
+});
+
+test('recording is offered on a computer, but not on a phone or tablet', async ({ page }) => {
+  await page.goto('/?clip=metronome');
+  await expect(page.getByRole('button', { name: 'Record' })).toBeVisible();
+  await pretendTouchOnly(page);
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Share link' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Record' })).toBeHidden();
 });
 
 test('says so if the list of clips cannot be loaded', async ({ page }) => {
