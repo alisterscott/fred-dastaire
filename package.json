@@ -15,6 +15,7 @@
     "fixtures": "node scripts/make-click-track.mjs && bash scripts/make-test-clip.sh",
     "clip-tempo": "esbuild scripts/clip-tempo.ts --bundle --platform=node --format=esm --log-level=warning --outfile=node_modules/.cache/clip-tempo.mjs && node node_modules/.cache/clip-tempo.mjs",
     "clip-energy": "esbuild scripts/clip-energy.ts --bundle --platform=node --format=esm --log-level=warning --outfile=node_modules/.cache/clip-energy.mjs && node node_modules/.cache/clip-energy.mjs",
+    "tempo-score": "esbuild scripts/tempo-score.ts --bundle --platform=node --format=esm --log-level=warning --outfile=node_modules/.cache/tempo-score.mjs && node node_modules/.cache/tempo-score.mjs",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.tools.json"
   },
   "devDependencies": {

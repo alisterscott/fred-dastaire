@@ -10,19 +10,25 @@
 
 import { BeatSignals } from './onset';
 import type { AudioSource } from './sources';
-import { FFT_SIZE, FrameQueue, LEVEL_BINS, bandLevel, bandProfile, type SoundFrame } from './analysis';
+import {
+  ESTIMATE_INTERVAL,
+  FFT_SIZE,
+  FrameQueue,
+  LEVEL_BINS,
+  LEVEL_DECAY,
+  SILENCE_LEVEL,
+  bandLevel,
+  bandProfile,
+  heldLevel,
+  silenceSince,
+  type SoundFrame,
+} from './analysis';
 import workletUrl from './soundWorklet?worker&url';
 import { TempoTracker, type TempoEstimate } from '../sync/tempo';
 import { BeatClock } from '../sync/beatClock';
 import { EnergyTracker, meanSquare } from '../sync/autoStyle';
 import { SectionDetector } from '../sync/sections';
 
-/** Held spectrum level (0..255) below which input counts as silence. */
-const SILENCE_LEVEL = 4;
-/** Per-second decay of the held level, so gaps between beats aren't mistaken for silence. */
-const LEVEL_DECAY = 0.4;
-/** How often (s) to re-run tempo estimation. */
-const ESTIMATE_INTERVAL = 0.15;
 /** Silence (s) after which the next music is a new song: the tempo tracker forgets the last one's tempo.
  *  (Counted once the held level has fallen away, a few seconds after the music stops.) */
 const NEW_SONG_SILENCE = 1.5;
@@ -184,14 +190,4 @@ export class AudioEngine {
       if (found !== null) this.newSection = found;
     }
   }
-}
-
-/** When the silence now going on began, or null while there is sound. */
-export function silenceSince(since: number | null, level: number, now: number): number | null {
-  return level >= SILENCE_LEVEL ? null : (since ?? now);
-}
-
-/** Peak-hold level meter: jumps up instantly, decays slowly. */
-export function heldLevel(prev: number, current: number, dt: number, decayPerSec: number): number {
-  return Math.max(current, prev * Math.pow(decayPerSec, dt));
 }

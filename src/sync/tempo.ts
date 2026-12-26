@@ -16,8 +16,8 @@
  *   back and forth. A different tempo that keeps winning on its own merits for
  *   a few seconds (a new song, or a wrong first guess) still takes over.
  * Tuned on 28 tracks of swing, funk, dub, ska, electronic, rock and metal from
- * 75 to 178 BPM: on a tempo that looks right 97% and 72% of the time (was 90%
- * and 65%), flipping 111 times in all instead of 939.
+ * 75 to 178 BPM (npm run tempo-score): on a tempo that looks right 97% and 72%
+ * of the time (was 90% and 65%), flipping 111 times in all instead of 939.
  *
  * Pure logic with no Web Audio dependency, so it is unit tested directly.
  */
